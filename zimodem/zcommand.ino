@@ -2937,6 +2937,13 @@ ZResult ZCommand::doSerialCommand()
         }
         break;
       case '+':
+#if INCLUDE_VPIC
+        if((vlen>=4)&&(lc(vbuf[0])=='v')&&(lc(vbuf[1])=='p')&&(lc(vbuf[2])=='i')&&(lc(vbuf[3])=='c'))
+        {
+          result = doVpicCommand(vbuf+4,vlen-4); // (zvpic.ino; its arguments' case kept)
+          break;
+        }
+#endif
         for(int i=0;vbuf[i]!=0;i++)
           vbuf[i]=lc(vbuf[i]);
         if(strcmp((const char *)vbuf,"config")==0)

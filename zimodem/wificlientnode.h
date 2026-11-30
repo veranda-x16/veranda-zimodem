@@ -85,6 +85,7 @@ class WiFiClientNode : public Stream
     WiFiClientNode(char *hostIp, int newport, int flagsBitmap);
     WiFiClientNode(char *hostIp, int newport, char *username, char *password, int flagsBitmap);
     WiFiClientNode(WiFiClient newClient, int flagsBitmap, int ringDelay);
+    WiFiClientNode(WiFiClient *localClient, const char *name, int flagsBitmap); // (a connection made inside the modem: AT+VPIC)
     ~WiFiClientNode();
     bool isConnected();
 

@@ -8,3 +8,9 @@
    It also contains portions of libssh2, licensed
    under the BSD-3 license:
    https://github.com/libssh2/libssh2
+
+   Veranda Zimodem adds AT+VPIC (zvpic.ino, src/vpic), Copyright 2026
+   Marcin Spoczynski: zvpic.ino and zvpic.h under the Apache License 2.0;
+   src/vpic under the MIT licence (LICENSE.vpic), with miniz 3.0.2's
+   inflate (src/vpic/miniz, MIT: Copyright 2013-2014 RAD Game Tools and
+   Valve Software, 2010-2014 Rich Geldreich and Tenacious Software LLC).

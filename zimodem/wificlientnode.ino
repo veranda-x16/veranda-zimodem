@@ -122,6 +122,20 @@ WiFiClientNode::WiFiClientNode(WiFiClient newClient, int flagsBitmap, int ringDe
   serverClient=true;
 }
     
+// a connection whose other end is inside the modem (zvpic.ino's AT+VPIC):
+// its client is the modem's own object, deleted with the node
+WiFiClientNode::WiFiClientNode(WiFiClient *localClient, const char *name, int flagsBitmap)
+{
+  constructNode();
+  port=0;
+  host=new char[strlen(name)+1];
+  strcpy(host,name);
+  this->flagsBitmap = flagsBitmap;
+  answered=true;
+  clientPtr=localClient;
+  finishConnectionLink();
+}
+
 WiFiClientNode::~WiFiClientNode()
 {
   lastPacket[0].len=0;

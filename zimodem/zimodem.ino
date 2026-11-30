@@ -34,6 +34,9 @@ const char compile_date[] = __DATE__ " " __TIME__;
 //#define SUPPORT_LED_PINS true // enable if you have the spare gpio pins and leds
 //#define INCLUDE_CMDRX16 true // enable this if you are David or Kevin
 //#define USE_DEVUPDATER true // only enable this if your name is Bo
+#ifndef INCLUDE_VPIC
+# define INCLUDE_VPIC true // Veranda: AT+VPIC, pictures made ready for the Commander X16 (zvpic.ino, VPIC.md)
+#endif
 
 // Figure out whether we are building for ESP8266 or ESP32
 #if defined(ARDUINO_ESP32_DEV) || defined(ARDUINO_ARCH_ESP32)
@@ -217,6 +220,9 @@ class ZMode
 #include "zconfigmode.h"
 #include "zcommand.h"
 #include "zprint.h"
+#if INCLUDE_VPIC
+#  include "zvpic.h"
+#endif
 
 #if INCLUDE_SD_SHELL
 #  if INCLUDE_HOSTCM

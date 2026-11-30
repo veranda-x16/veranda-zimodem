@@ -1,0 +1,4 @@
+build/
+host/vpic
+host/*.o
+__pycache__/
