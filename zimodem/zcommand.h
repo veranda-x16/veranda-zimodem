@@ -200,6 +200,9 @@ class ZCommand : public ZMode
     ZResult doInfoCommand(int vval, uint8_t *vbuf, int vlen, bool isNumber);
     ZResult doWebStream(int vval, uint8_t *vbuf, int vlen, bool isNumber, const char *filename, bool cache);
     ZResult doTimeZoneSetupCommand(int vval, uint8_t *vbuf, int vlen, bool isNumber);
+#if INCLUDE_VCHIP
+    ZResult doVchipCommand(uint8_t *vbuf, int vlen);
+#endif
 #if INCLUDE_VPIC
     ZResult doVpicCommand(uint8_t *vbuf, int vlen);
 #endif

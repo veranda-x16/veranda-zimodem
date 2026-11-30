@@ -2,3 +2,6 @@ build/
 host/vpic
 host/*.o
 __pycache__/
+host/vchip
+host/vpic10
+host/v10src/
