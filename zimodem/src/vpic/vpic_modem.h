@@ -5,7 +5,7 @@
 #define VPIC_MODEM_H
 
 /* AT+VPIC? and AT+VPIC"?:0" */
-#define VP_MODEM_IDENT "VPIC " VP_VERSION_S " GIF JPEG PNG BMP T4"
+#define VP_MODEM_IDENT "VPIC " VP_VERSION_S " GIF JPEG PNG BMP T4 T8"
 
 /* after "GET <path> HTTP/1.1" and "Host:" */
 #define VP_MODEM_HEADERS \

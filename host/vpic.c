@@ -343,7 +343,7 @@ int main(int argc, char **argv)
         r = http_get(argv[2], &body, &n, &st, VP_MODEM_FILEMAX);
         t1 = now();
         if (r || st != 200) {
-            vp_error_reply(r ? r : VP_E_HTTP, st, (uint32_t)n, r == VP_E_FILEBIG ? (unsigned)(VP_MODEM_FILEMAX >> 10) : 0,
+            vp_error_reply_p(&p, r ? r : VP_E_HTTP, st, (uint32_t)n, r == VP_E_FILEBIG ? (unsigned)(VP_MODEM_FILEMAX >> 10) : 0,
                            to_stdout, NULL);
             if (logf_)
                 fprintf(logf_, "VPIC END %d status %u bytes %lu\n", r ? r : VP_E_HTTP, st, (unsigned long)n);
@@ -370,7 +370,7 @@ int main(int argc, char **argv)
     if (!strcmp(argv[1], "convert")) {
         int r;
         if (n > VP_MODEM_FILEMAX) {     /* (as the firmware: not held) */
-            vp_error_reply(VP_E_FILEBIG, st, (uint32_t)n, (unsigned)(VP_MODEM_FILEMAX >> 10), to_stdout, NULL);
+            vp_error_reply_p(&p, VP_E_FILEBIG, st, (uint32_t)n, (unsigned)(VP_MODEM_FILEMAX >> 10), to_stdout, NULL);
             return 0;
         }
         r = vp_convert(in, n, &p, st, to_stdout, NULL);

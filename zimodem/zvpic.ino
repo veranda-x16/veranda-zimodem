@@ -2,7 +2,7 @@
    Veranda: AT+VPIC, a picture made ready for the Commander X16 by the
    modem (VPIC.md describes the command; src/vpic the conversion).
 
-     AT+VPIC?                       VPIC 1.0 GIF JPEG PNG BMP T4, then OK
+     AT+VPIC?                       VPIC 1.1 GIF JPEG PNG BMP T4 T8, then OK
      AT+VPIC"?:0"                   CONNECT <id>: a connection whose data
                                     is that line (CR LF), then NO CARRIER
      AT+VPIC"w,h,t,n,T4,bg,f:len"   CONNECT <id> (current): its first len
@@ -14,6 +14,9 @@
                                     ATH<id> stops it. ERROR: the numbers
                                     are wrong, no Wi-Fi, or another
                                     picture is being made.
+     (1.1) AT+VPIC"w,h,t,n,T4,bg,f,p:len"   p palettes (1-15) in the reply
+     (1.1) AT+VPIC"w,h,t,n,T8,bg,f,m:len"   one byte a pixel, the w x h box
+                                    (m: its margin's colour)
 
    The work runs in a FreeRTOS task of its own, so the modem goes on
    answering (an XON gets "[ id 0 0 ]" until the reply comes), and the
@@ -347,7 +350,7 @@ static void vpicTask(void *arg)
     j->p.cancel = &j->cancel;
     int r = vpicFetch(j, &file, &fn, &status);
     if(r)
-      vp_error_reply(r, status, (uint32_t)fn, r == VP_E_FILEBIG ? (unsigned)(VP_MODEM_FILEMAX >> 10) : 0, vpicOut, j);
+      vp_error_reply_p(&j->p, r, status, (uint32_t)fn, r == VP_E_FILEBIG ? (unsigned)(VP_MODEM_FILEMAX >> 10) : 0, vpicOut, j);
     else
     {
       /* the conversion has what the file leaves of the pool, and at most what is free */
@@ -410,7 +413,7 @@ size_t VpicClient::write(const uint8_t *buf, size_t size)
     if(xTaskCreatePinnedToCore(vpicTask, "vpic", VPIC_STACK, job, 1, NULL, 0) != pdPASS)
     {
       // (no task: the reply is an error, made here)
-      vp_error_reply(VP_E_NOMEM, 0, 0, 0, vpicOut, job);
+      vp_error_reply_p(&job->p, VP_E_NOMEM, 0, 0, 0, vpicOut, job);
       job->done = true;
       job->release();
     }

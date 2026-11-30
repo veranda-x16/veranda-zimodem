@@ -22,11 +22,11 @@ Zimodem's own Commander X16 settings (`INCLUDE_CMDRX16`: the card's UART pins,
   it. If it has none, a USB-to-serial adapter (3.3 V) on the ESP32's RX0/TX0
   and GPIO0 does the same, as for any ESP32 module.
 - From `dist/` in this repository:
-  - `veranda-zimodem-4.0.3-vpic1.0.bin`: the firmware (the app, at `0x10000`)
+  - `veranda-zimodem-4.0.3-vpic1.1.bin`: the firmware (the app, at `0x10000`)
   - `boot_app0.bin`: the OTA selector (at `0xe000`)
-  - `veranda-zimodem-4.0.3-vpic1.0-merged.bin`: everything in one file (at `0x0`)
+  - `veranda-zimodem-4.0.3-vpic1.1-merged.bin`: everything in one file (at `0x0`)
   - `bootloader.bin`, `partitions.bin`: the merged file's other parts
-  - `veranda-zimodem-4.0.3-vpic1.0.sha256`: their checksums (`sha256sum -c`)
+  - `veranda-zimodem-4.0.3-vpic1.1.sha256`: their checksums (`sha256sum -c`)
 - `tools/parttable.py` from this repository.
 
 ## 1. Find the port
@@ -65,7 +65,7 @@ If 460,800 baud gives errors, leave `--baud 460800` out (115,200: slower).
 
 It takes about a minute at 460,800 baud. Then look at its partitions:
 
-    python3 tools/parttable.py backup.bin dist/veranda-zimodem-4.0.3-vpic1.0.bin
+    python3 tools/parttable.py backup.bin dist/veranda-zimodem-4.0.3-vpic1.1.bin
 
 ## 3. Flash Veranda Zimodem
 
@@ -74,7 +74,7 @@ It takes about a minute at 460,800 baud. Then look at its partitions:
 
     esptool.py --port /dev/ttyUSB0 --baud 460800 write_flash \
         0xe000 dist/boot_app0.bin \
-        0x10000 dist/veranda-zimodem-4.0.3-vpic1.0.bin
+        0x10000 dist/veranda-zimodem-4.0.3-vpic1.1.bin
 
 This leaves the card's bootloader, its partition table and its settings
 alone: it keeps its Wi-Fi network. (`boot_app0.bin` makes the ESP32 start the
@@ -83,7 +83,7 @@ one in the second slot.)
 
 **Otherwise** (another layout, or no table), write everything:
 
-    esptool.py --port /dev/ttyUSB0 --baud 460800 write_flash 0x0 dist/veranda-zimodem-4.0.3-vpic1.0-merged.bin
+    esptool.py --port /dev/ttyUSB0 --baud 460800 write_flash 0x0 dist/veranda-zimodem-4.0.3-vpic1.1-merged.bin
 
 The settings may then be lost: set the Wi-Fi up again in Veranda Term
 (`AT+CONFIG`, or `ATW"network,password"`, then `AT&W`).
@@ -105,7 +105,7 @@ have been 4.0.2). Then:
 
 answers
 
-    VPIC 1.0 GIF JPEG PNG BMP T4
+    VPIC 1.1 GIF JPEG PNG BMP T4 T8
     OK
 
 Stock Zimodem answers `ERROR` here: that is how Veranda Web tells them apart.
@@ -114,6 +114,19 @@ Every other command is Zimodem's own.
 In Veranda Web, open a page with pictures: they appear much sooner. File >
 Settings, "Pictures made by the modem", is Automatic (the default); Off makes
 Veranda Web decode every picture on the X16 as before, firmware or not.
+
+## Updating from 1.0 to 1.1
+
+A card that has Veranda Zimodem 1.0 is updated the same way as above:
+write `boot_app0.bin` at `0xe000` and the new app at `0x10000` (step 3's
+first command, with the `vpic1.1` file). The card keeps its settings and
+its Wi-Fi network. A backup first is still a good idea (step 2). Then
+`AT+VPIC?` answers `VPIC 1.1 GIF JPEG PNG BMP T4 T8`.
+
+1.1 answers every request 1.0 knew exactly as 1.0 did; Veranda Web asks
+for the new forms (pictures in up to 9 palettes, the full view in 236
+colours) only when the card says 1.1. 1.0's files stay in `dist/` for a
+card that should keep it.
 
 ## 5. Go back
 

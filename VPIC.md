@@ -7,6 +7,12 @@ it, makes it the size the X16 will show, gives it at most 15 colours and sends
 the X16 its 4 bpp tiles, ready for VERA's tile mode. Veranda Web uses it when
 it is there; without it Veranda Web decodes pictures on the X16 as before.
 
+Version 1.1 adds two forms of reply, asked for by new fields only: tiles in
+several palettes (up to 15 of 15 colours, each tile its own; Veranda Web asks
+for up to 9: 135 colours), and one byte a pixel for the X16's 320 x 240
+canvas (236 colours). Every request 1.0 knows is answered by 1.1 byte for
+byte as by 1.0; only the line `AT+VPIC?` answers says 1.1.
+
 The name has a `V` for Veranda and nothing like it is in Zimodem's `AT+`
 commands (`CONFIG`, `SHELL`, `HOSTCM`, `COMET64`, `1650`, `1660`, `1670`,
 `IRC`, `SLIP`, `PPP`, `PING`, `PRINT`). Stock Zimodem answers `AT+VPIC...`
@@ -15,15 +21,19 @@ with `ERROR`, which is how a program tells the two apart.
 ## Asking whether it is there
 
     AT+VPIC?
-    VPIC 1.0 GIF JPEG PNG BMP T4
+    VPIC 1.1 GIF JPEG PNG BMP T4 T8
     OK
+
+(1.0's: `VPIC 1.0 GIF JPEG PNG BMP T4`. A program reads the version from
+the line's first word after `VPIC`: 1.1 or later has what this page marks
+1.1.)
 
 The same through a connection, for programs that read the modem's answers
 only as connections' data (Veranda's vrnet):
 
     AT+VPIC"?:0"
     CONNECT 3
-    (XON) [ 3 30 crc ] VPIC 1.0 GIF JPEG PNG BMP T4 CR LF
+    (XON) [ 3 33 crc ] VPIC 1.1 GIF JPEG PNG BMP T4 T8 CR LF
     (XON) NO CARRIER 3
 
 Stock Zimodem answers both with `ERROR`. As everywhere in Zimodem, spaces
@@ -32,16 +42,20 @@ between commands are skipped: Veranda's vrnet sends `AT +VPIC"?:0"`.
 ## Asking for a picture
 
     AT+VPIC"<maxw>,<maxh>,<maxtiles>,<colours>,T4,<bg>,<fit>:<urllen>"
+    AT+VPIC"<maxw>,<maxh>,<maxtiles>,<colours>,T4,<bg>,<fit>,<palettes>:<urllen>"     (1.1)
+    AT+VPIC"<maxw>,<maxh>,<maxtiles>,<colours>,T8,<bg>,<fit>[,<margin>]:<urllen>"   (1.1)
 
 | field      | meaning |
 |------------|---------|
 | `maxw`     | the widest the picture may be shown, 1-2040 pixels |
 | `maxh`     | the tallest, 0-2040 (0: no limit) |
 | `maxtiles` | the most 8x8 tiles it may take, 0-65535 (0: no limit) |
-| `colours`  | 1-15 |
-| `T4`       | the reply's form: 4 bpp 8x8 tiles (the only one so far) |
+| `colours`  | 1-15 (T4: in each palette); T8: 2-236 |
+| `T4`       | the reply's form: 4 bpp 8x8 tiles; (1.1) `T8`: one byte a pixel, the whole `maxw` x `maxh` box (`maxh` 1-2040) |
 | `bg`       | three hex digits, `RGB` (VERA's 12 bits): what transparent pixels show |
 | `fit`      | `S`: more tiles than `maxtiles`: made smaller (by 15/16 at a time) until it fits; `R`: refused (status 8) |
+| `palettes` | (1.1, T4) 1-15: each tile may have a palette of its own, of these many; the reply is of form 2 (below), also for 1 |
+| `margin`   | (1.1, T8) three hex digits: the box's colour around a picture that does not fill it (default `bg`) |
 | `urllen`   | the URL's length, 8-1024 bytes |
 
 The modem answers `CONNECT <id>` (the new connection is the current one, as
@@ -67,9 +81,12 @@ The request the modem sends is
 Redirects (301, 302, 303, 307, 308) are followed, 6 at most. A
 `Content-Length` or chunked body, or one ending at the connection's close.
 
-Veranda Web asks `368,0,912,15,T4,FFF,R` for a picture in a page (the
-reader's column; more than 912 tiles: the placeholder, "click to show it")
-and `624,408,912,15,T4,FFF,S` for the full view.
+Veranda Web asks `368,512,912,15,T4,FFF,R` for a picture in a page (the
+reader's column, 64 tile rows; more than 912 tiles: the placeholder, "click
+to show it") and `624,408,912,15,T4,FFF,S` for the full view. With 1.1 it
+asks `368,512,912,15,T4,FFF,R,<n>` (n the palette rows it gives the
+picture, 1-9) and, for the full view, `320,240,0,236,T8,FFF,S,223` (the
+canvas of Veranda Pictures; the margin `$223`, its theatre).
 
 ## The reply
 
@@ -124,6 +141,46 @@ A reply that stops short (the connection closes before its CRC) means the
 conversion failed after its header was sent; the X16 should treat it as a
 failure.
 
+## (1.1) The reply of form 2
+
+A request with an eighth field, or of form `T8`, has a reply of form 2: the
+same 62-byte header with these differences, then what the form has, then
+the CRC-32 as before. A status other than 0 is the header alone and its CRC,
+as in 1.0, with the version 2.
+
+| offset | bytes | form 2 |
+|--------|-------|--|
+| 2  | 1  | version, 2 |
+| 14 | 2  | T4: tiles across and down; T8: 0 |
+| 16 | 1  | T4: the most colours in a palette (1-15); T8: the colours (1-236) |
+| 17 | 1  | T4: the palettes used, 1 to `palettes` (fewer when fewer serve: a picture of 15 colours or fewer is one, its own); T8: 0 |
+| 24 | 4  | the bytes between the header and the CRC |
+| 30 | 1  | the form: 4 or 8 |
+| 32 | 30 | T4: the first palette (as 1.0's); T8: 0 |
+
+**T4** after the header:
+
+| bytes | |
+|-------|--|
+| (palettes used - 1) x 30 | the other palettes, as the first: 15 colours of VERA's 2 bytes each (a palette of fewer colours: 0 after them) |
+| tiles across x tiles down | each tile's palette, 0 to palettes used - 1, tile row by tile row |
+| tiles across x tiles down x 32 | the tiles, as 1.0's; a pixel 1-15 is an entry of its tile's palette |
+
+The X16 puts palette p at palette row `r + p` (entries 1-15) and each tile's
+map entry gets the row `r + ` its palette.
+
+**T8** after the header:
+
+| bytes | |
+|-------|--|
+| colours x 2 | the colours in VERA's 2 bytes, colour 0 first |
+| maxw x maxh | the box's pixels, row by row from the top, one byte each: the X16's palette entry of its colour: colour 0 is entry 16, colour c (1-235) entry 20 + c (entries 17-20 are the mouse pointer's in Veranda's canvas). The picture is in the box's middle, `(maxw - width shown) / 2` from its left, `(maxh - height shown) / 2` from its top |
+
+A picture that does not fill the box: colour 0 is `margin` and the picture
+has the others (`colours` - 1 of them); one that fills it has all `colours`.
+The X16 can write the colours at `$1FA20` (colour 0) and `$1FA2A` (colour 1
+on), and the pixels from VERA's `$02800` on with an increment of 1.
+
 ## What it does to a picture
 
 The conversion is `zimodem/src/vpic`, portable C99 with no Arduino in it, so
@@ -156,6 +213,34 @@ check is what the ESP32 sends.
    and in the second pass Floyd-Steinberg diffusion, left to right, the
    nearest colour by a weighted distance (3 R, 4 G, 2 B).
 4. **Tiles**: every 8 rows, the tile row's tiles to the reply.
+
+(1.1) **Several palettes** (T4 with `palettes` 2 or more; a picture of
+`colours` or fewer colours is one palette, its own, as in 1.0):
+
+1. In the first pass each tile's pixels (their 12-bit colours) are summed up
+   in 6 colours or fewer: median cut of the tile's own colours (the box with
+   the most pixels cut on its longest side, green, red, blue first when
+   equal, after the colour whose pixels with those before it reach half the
+   box's), each box the mean of its colours by their pixels.
+2. The tiles are grouped: median cut of the tiles' mean colours (by their
+   pixels) to `palettes` groups. Then, at most 6 rounds: each group's palette
+   is median cut of its tiles' colours to `colours` (as 1.0's palette), each
+   tile goes to the palette that serves it best (the sum over its colours of
+   their pixels times the distance to the palette's nearest colour, 3 R, 4 G,
+   2 B), and a group left empty begins again with the tile served worst; until
+   no tile moves. The groups left are the palettes, in order.
+3. In the second pass Floyd-Steinberg as 1.0's, over the whole picture (the
+   error goes on across the tiles' borders), each pixel the nearest colour of
+   its tile's palette.
+
+The tiles' sums take 19 bytes a tile and a tile row of pixels (24 bytes a
+pixel across): about 25 KB more for a picture of 912 tiles. Without that
+memory the reply has one palette (form 2 still).
+
+(1.1) **T8**: the picture's colours as 1.0's (its own when it has
+`colours` or fewer, else median cut to them), then Floyd-Steinberg, a row at
+a time into the box's row; the rows above and below the picture are the
+margin's.
 
 Only rows are ever held, never the whole picture, so it works on an ESP32
 with no PSRAM. Memory: the file itself (96 KB at most, and less when the heap

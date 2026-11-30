@@ -6,6 +6,10 @@ for [Veranda](https://github.com/veranda-x16): `AT+VPIC`, which has the card's
 ESP32 fetch a picture, decode it, make it the size the X16 shows, give it at
 most 15 colours and send the X16 its tiles, ready for VERA. Veranda Web uses
 it when it is there, and decodes pictures on the X16 itself when it is not.
+Version 1.1 also makes a picture in up to 15 palettes of 15 colours (each
+8 x 8 tile its own; Veranda Web asks for 9: 135 colours) and the full view
+for the X16's 320 x 240 canvas in 236 colours; every 1.0 request is
+answered byte for byte as before.
 
 It is optional: Veranda works the same with Zimodem itself.
 
@@ -30,12 +34,13 @@ Zimodem command and behaviour is unchanged; added:
 | `zimodem/wificlientnode.ino`, `.h` | a constructor for a connection whose other end is inside the modem (14 lines) |
 | `zimodem/partitions.csv` | Zimodem's own layout (as its `esp32_prod_bin`), so a merged image keeps the settings where Zimodem keeps them |
 | `build.sh` | the build for the card (`INCLUDE_CMDRX16`, ESP32 Dev Module, 4 MB) |
-| `host/` | the conversion built for a PC: `vpic` (`info`, `convert`, `fetch`, `scaled`, `time`) and `test_vpic.py`, its tests against Pillow |
+| `host/` | the conversion built for a PC: `vpic` (`info`, `convert`, `fetch`, `scaled`, `time`) and `test_vpic.py`, its tests against Pillow; (1.1) `vpicmodel.py`, the palettes' and T8's steps in Python, which the tests compare byte for byte, `corpus.py` their pictures, and `vpic10` (`make test`), 1.0 built from its commit, whose replies 1.1 must give unchanged |
 | `tools/parttable.py` | a flash image's partition table, and how to flash over it |
 
 The firmware is 28.9 KB larger than the same Zimodem without `AT+VPIC`
 (1,109,665 bytes of a 1,310,720-byte slot) and uses 16 bytes more of static
-RAM; a picture's work allocates from the heap only while it runs.
+RAM; a picture's work allocates from the heap only while it runs. 1.1's app
+is 1,121,376 bytes (5,136 more than 1.0's).
 
 ## Building
 

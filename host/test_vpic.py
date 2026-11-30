@@ -288,8 +288,103 @@ def main():
     check("reply: 400x300 progressive JPEG in the modem's memory", hdr(out)["st"] == 0, str(hdr(out)) + err)
     r = reply(save("big.png", pil("PNG", picture(800, 400, 6))), "368,0,912,15,T4,FFF,R")
     check("reply: a file larger than the modem holds", hdr(r)["st"] == 3, str(hdr(r)))
+    v11()
     print("vpic tests: %s" % ("PASS" if not fails else "%d FAILED" % fails))
     sys.exit(1 if fails else 0)
+
+
+# ---------------------------------------------------------------- 1.1
+REQ10 = ("368,512,912,15,T4,FFF,R", "624,408,912,15,T4,FFF,S", "368,0,912,15,T4,FFF,R", "100,50,0,7,T4,0A3,S",
+         "2040,0,0,15,T4,FFF,R", "37,0,40,1,t4,fff,s", "200,0,0,3,T4,123,R")
+REQ11 = ("368,512,912,15,T4,FFF,R,9", "368,512,912,15,T4,FFF,R,3", "368,512,912,15,T4,FFF,R,2", "368,512,912,15,T4,FFF,R,1",
+         "120,0,0,8,T4,000,S,15", "320,240,0,236,T8,FFF,S,223", "200,100,0,50,T8,FFF,S", "64,64,0,2,T8,0F0,S,F00")
+
+
+def scaled_rows(path, params):
+    rc, out, err = run("scaled", path, params, "-m", "0")
+    if rc:
+        return None
+    head, _, rest = out.partition(b"\n")
+    dims, _, rest = rest.partition(b"\n")
+    _, _, rest = rest.partition(b"\n")
+    w, h = map(int, dims.split())
+    return w, h, [rest[y * w * 3:(y + 1) * w * 3] for y in range(h)]
+
+
+def v11():
+    """1.1: every 1.0 request answered byte for byte as 1.0's build answers
+    it (VPIC10: that build; host/Makefile makes it from the 1.0 commit), the
+    eighth field's numbers, and the replies of form 2 byte for byte
+    vpicmodel.py's (several palettes, T8)"""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import corpus
+    import vpicmodel as M
+    files = corpus.files()
+    paths = {n: save("c-" + n, d) for n, d in files.items()}
+    v10 = os.environ.get("VPIC10")
+    rc, out, err = run("info")
+    check("1.1: AT+VPIC?'s line", out.strip() == b"VPIC 1.1 GIF JPEG PNG BMP T4 T8", out.decode().strip())
+    if v10 and os.path.exists(v10):
+        same = n = 0
+        for nm in sorted(paths):
+            for q in REQ10:
+                a = subprocess.run([v10, "convert", paths[nm], q], capture_output=True).stdout
+                b = run("convert", paths[nm], q)[1]
+                n += 1
+                same += a == b
+        check("1.1: %d 1.0 requests (%d pictures, %d forms) byte for byte 1.0's" % (n, len(paths), len(REQ10)), same == n,
+              "%d differ" % (n - same))
+        a = subprocess.run([v10, "info"], capture_output=True).stdout
+        check("1.1: 1.0's line was VPIC 1.0", a.strip() == b"VPIC 1.0 GIF JPEG PNG BMP T4", a.decode())
+    else:
+        print("      (no VPIC10: 1.0's build not compared)")
+    for q in ("368,512,912,15,T4,FFF,R,0", "368,512,912,15,T4,FFF,R,16", "368,512,912,16,T4,FFF,R",
+              "320,0,0,236,T8,FFF,S", "320,240,0,1,T8,FFF,S", "320,240,0,237,T8,FFF,S", "368,512,912,15,T4,FFF,R,9,1",
+              "320,240,0,236,T8,FFF,S,FFFF", "368,512,912,15,T6,FFF,R"):
+        rc, out, err = run("convert", paths["tiny.png"], q)
+        check("1.1: \"%s\" refused" % q, rc == 2 and not out, err.strip())
+    for nm in sorted(paths):
+        for q in REQ11:
+            r = run("convert", paths[nm], q, "-m", "0")[1]
+            P = M.parse(r)
+            h = P["h"]
+            f = q.split(",")
+            if not P["ok"] or h["v"] != 2:
+                check("1.1: %s %s: a reply of form 2" % (nm, q), False, str(h))
+                continue
+            if h["st"]:
+                check("1.1: %s %s: status %d (as 1.0's would)" % (nm, q, h["st"]), h["st"] in (3, 8) and len(r) == 66, str(h))
+                continue
+            s = scaled_rows(paths[nm], q)
+            w, hh, rows = s
+            if f[4].upper() == "T8":
+                n, data, ex = M.t8(rows, w, hh, int(f[3]), int(f[0]), int(f[1]), int(f[7] if len(f) > 7 else f[5], 16))
+                ok = data == r[62:-4] and n == h["n"] and h["form"] == 8 and h["data"] == len(data) and bool(h["flags"] & 2) == ex
+                check("1.1: %s %s: T8 byte for byte the model's (%d colours%s)" % (nm, q, n, ", exact" if ex else ""), ok, str(h))
+            else:
+                n, npal, hp, data, ex = M.t4(rows, w, hh, int(f[3]), int(f[7]))
+                ok = (data == r[62:-4] and hp == r[32:62] and n == h["n"] and npal == h["npal"] and h["form"] == 4
+                      and bool(h["flags"] & 2) == ex and h["data"] == len(data))
+                check("1.1: %s %s: T4 byte for byte the model's (%d palettes of %d%s)" % (nm, q, npal, n, ", exact" if ex else ""),
+                      ok, str(h))
+    # (more colours for a picture that needs them)
+    p = M.parse(run("convert", paths["small.png"], "368,512,912,15,T4,FFF,R,9")[1])
+    check("1.1: small.png in 9 palettes", p["h"]["npal"] == 9 and len(set(p["grp"])) == 9, str(p["h"]))
+    p = M.parse(run("convert", paths["photo.jpg"], "320,240,0,236,T8,FFF,S,223")[1])
+    check("1.1: photo.jpg in 236 colours, the box filled (320 x 240)", p["h"]["n"] == 236 and (p["h"]["ow"], p["h"]["oh"]) == (320, 240)
+          and len(p["pixels"]) == 76800 and min(p["pixels"]) >= 16 and not set(p["pixels"]) & {17, 18, 19, 20}, str(p["h"]))
+    p = M.parse(run("convert", paths["wide.jpg"], "320,240,0,236,T8,FFF,S,223")[1])
+    px = p["pixels"]
+    check("1.1: wide.jpg in T8: the margin (entry 16, $223) above and below", p["h"]["oh"] < 240 and px[0] == 16 and px[-1] == 16
+          and p["pal"][0] == (0x22, 0x22, 0x33), str(p["h"]))
+    # an error in form 2
+    r = run("convert", save("z2.txt", b"<html>not a picture</html>"), "368,512,912,15,T4,FFF,R,9")[1]
+    P = M.parse(r)
+    check("1.1: not a picture, in form 2", P["ok"] and P["h"]["v"] == 2 and P["h"]["st"] == 4 and len(r) == 66, str(P["h"]))
+    # the modem's memory: too little for the tiles' summaries: one palette, still form 2
+    r = run("convert", paths["small.png"], "368,512,912,15,T4,FFF,R,9", "-m", "75000")[1]
+    P = M.parse(r)
+    check("1.1: short of memory for 9 palettes: 1, form 2", P["ok"] and P["h"]["st"] == 0 and P["h"]["npal"] == 1, str(P["h"]))
 
 
 main()
