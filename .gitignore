@@ -4,3 +4,6 @@ host/*.o
 __pycache__/
 .venv/
 backup/
+host/vchip
+host/vpic10
+host/v10src/

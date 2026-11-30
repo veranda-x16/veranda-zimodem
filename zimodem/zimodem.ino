@@ -37,6 +37,9 @@ const char compile_date[] = __DATE__ " " __TIME__;
 #ifndef INCLUDE_VPIC
 # define INCLUDE_VPIC true // Veranda: AT+VPIC, pictures made ready for the Commander X16 (zvpic.ino, VPIC.md)
 #endif
+#ifndef INCLUDE_VCHIP
+# define INCLUDE_VCHIP true // Veranda: AT+VCHIP, chip music for the Commander X16 (zvchip.ino, VCHIP.md)
+#endif
 
 // Figure out whether we are building for ESP8266 or ESP32
 #if defined(ARDUINO_ESP32_DEV) || defined(ARDUINO_ARCH_ESP32)
@@ -222,6 +225,9 @@ class ZMode
 #include "zprint.h"
 #if INCLUDE_VPIC
 #  include "zvpic.h"
+#endif
+#if INCLUDE_VCHIP
+#  include "zvchip.h"
 #endif
 
 #if INCLUDE_SD_SHELL
