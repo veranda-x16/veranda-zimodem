@@ -2,3 +2,5 @@ build/
 host/vpic
 host/*.o
 __pycache__/
+.venv/
+backup/
