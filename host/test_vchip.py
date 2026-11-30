@@ -9,6 +9,7 @@ MIT licence (see LICENSE.vpic)."""
 import gzip
 import math
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -286,6 +287,25 @@ try:
     check(f[3] == 2, 'no server: status 2')
     f = run('fetch', base + 'pack.zip', '5952,1,9')
     check(f[3] == 8, 'pack.zip track 9: status 8')
+finally:
+    srv.terminate()
+    srv.wait()
+
+# a server that answers a suffix Range with the file's start (vgmrips.net's):
+# the end asked again by its numbers
+srv, port, log = serve('--badsuffix')
+try:
+    base = 'http://127.0.0.1:%d/' % port
+    for t in (1, 2, 3):
+        f = run('fetch', base + 'pack.zip', '5952,1,%d' % t)
+        check(f == M.convert(DATA['pack.zip'], 'pack.zip', 5952, 1, t, http=206), 'bad suffix Range: pack.zip track %d' % t)
+    f = run('fetch', base + 'big.zip', '5952,1,1')
+    check(f == M.convert(open(big, 'rb').read(), 'big.zip', 5952, 1, 1, http=206), 'bad suffix Range: big.zip')
+    time.sleep(0.2)
+    lines = open(log).read().splitlines()
+    check(any(re.search(r'range=bytes=[1-9]\d*-\d+ ', ln) for ln in lines), 'bad suffix Range: the end asked by its numbers %r' % lines[:4])
+    f = run('fetch', base + 'pack.zip', '5952,1,9')
+    check(f[3] == 8, 'bad suffix Range: track 9: status 8')
 finally:
     srv.terminate()
     srv.wait()

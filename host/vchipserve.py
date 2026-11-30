@@ -2,11 +2,14 @@
 radio: a folder's files, with Range (bytes=a-b, bytes=a-, bytes=-n), and a
 log of every request (its path, its Range, its User-Agent, the answer).
 
-    python3 vchipserve.py DIR [--port N] [--log FILE] [--norange] [--portfile FILE]
+    python3 vchipserve.py DIR [--port N] [--log FILE] [--norange] [--badsuffix] [--portfile FILE]
 
 --port 0 (the default) takes a free port; the port is printed (and
 written to --portfile). --norange answers 200 with the whole file to a
-Range, as a server without it would. Log lines:
+Range, as a server without it would. --badsuffix answers as vgmrips.net's server
+does: a suffix Range (bytes=-n) is labelled bytes 0-n, and every Range's
+body runs from its start to the file's end, chunked, whatever its end.
+Log lines:
 
     GET <path> range=<Range or -> ua=<User-Agent> -> <status> <bytes>
 
@@ -26,6 +29,7 @@ def main():
     ap.add_argument('--port', type=int, default=0)
     ap.add_argument('--log')
     ap.add_argument('--norange', action='store_true')
+    ap.add_argument('--badsuffix', action='store_true')
     ap.add_argument('--portfile')
     a = ap.parse_args()
     root = os.path.abspath(a.dir)
@@ -64,6 +68,9 @@ def main():
                 if m.group(1):
                     s = int(m.group(1))
                     e = int(m.group(2)) if m.group(2) else n - 1
+                elif a.badsuffix:
+                    s = 0
+                    e = int(m.group(2))
                 else:
                     s = max(0, n - int(m.group(2)))
                     e = n - 1
@@ -76,7 +83,7 @@ def main():
                     self.end_headers()
                     self.note(416, 0)
                     return
-                part = data[s:e + 1]
+                part = data[s:] if a.badsuffix else data[s:e + 1]
                 st = 206
                 self.send_response(206)
                 self.send_header('Content-Range', 'bytes %d-%d/%d' % (s, e, n))
@@ -88,11 +95,21 @@ def main():
                 if not a.norange:
                     self.send_header('Accept-Ranges', 'bytes')
             self.send_header('Content-Type', 'application/octet-stream')
-            self.send_header('Content-Length', str(len(part)))
+            chunked = a.badsuffix and st == 206
+            if chunked:
+                self.send_header('Transfer-Encoding', 'chunked')
+            else:
+                self.send_header('Content-Length', str(len(part)))
             self.send_header('Connection', 'close')
             self.end_headers()
             try:
-                self.wfile.write(part)
+                if chunked:
+                    for i in range(0, len(part), 4096):
+                        c = part[i:i + 4096]
+                        self.wfile.write(b'%x\r\n' % len(c) + c + b'\r\n')
+                    self.wfile.write(b'0\r\n\r\n')
+                else:
+                    self.wfile.write(part)
             except (BrokenPipeError, ConnectionResetError):
                 pass
             self.note(st, len(part))

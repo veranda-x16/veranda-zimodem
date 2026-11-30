@@ -1291,7 +1291,7 @@ typedef struct {
     int partial, over;
     long total;
     uint8_t *b;
-    size_t n, cap, have;
+    size_t n, cap, have, want;      /* (want: a Range's length, else 0) */
 } col_t;
 
 static int col_begin(vc_sink *s, unsigned status, int partial, long total)
@@ -1312,6 +1312,14 @@ static int col_begin(vc_sink *s, unsigned status, int partial, long total)
 static int col_data(vc_sink *s, const uint8_t *p, size_t n)
 {
     col_t *c = (col_t *)s;
+    /* a Range asked by its numbers: its bytes only, then done (vgmrips.net's
+       server sends from the start to the file's end whatever the Range says) */
+    if (c->partial && c->want) {
+        if (c->n >= c->want)
+            return 1;
+        if (c->n + n > c->want)
+            n = c->want - c->n;
+    }
     if (c->n + n > c->cap) {
         c->over = 1;
         return 1;
@@ -1337,7 +1345,7 @@ static int col_data(vc_sink *s, const uint8_t *p, size_t n)
     }
     memcpy(c->b + c->n, p, n);
     c->n += n;
-    return 0;
+    return c->partial && c->want && c->n >= c->want ? 1 : 0;
 }
 
 static void col_init(col_t *c, size_t cap)
@@ -1541,12 +1549,32 @@ static int play_zip_url(const char *url, const vc_params *p, vc_get_fn get, void
         vfree(t.b);
         return vc_error_reply(p, r ? r : VC_E_HTTP, t.status, 0, out, octx);
     }
-    if (t.over || t.total < 0 || !t.b) {
+    if (t.total < 0 || (!t.b && !t.over)) {
         vfree(t.b);
         return vc_error_reply(p, VC_E_DAMAGED, 206, 0, out, octx);
     }
+    e = t.over || !t.b ? -1 : zip_eocd(t.b, t.n);
+    if (t.over || ((e < 0 || (size_t)e + 22 + le16(t.b + e + 20) != t.n) && t.total > (long)t.n)) {
+        /* a server that answers "bytes=-8192" with the file's start
+           (vgmrips.net's: "bytes 0-8192/total"): the end asked again by
+           its numbers, now that the size is known */
+        long tot = t.total;
+        vfree(t.b);
+        col_init(&t, VC_ZIP_TAIL + 1024);
+        t.want = (size_t)(tot > 8192 ? 8192 : tot);
+        range_of(rg, (unsigned long)(tot - (long)t.want), (unsigned long)tot - 1);
+        r = get(gctx, url, rg, &t.s);
+        if (r || t.status != 206) {
+            vfree(t.b);
+            return vc_error_reply(p, r ? r : VC_E_HTTP, t.status, 0, out, octx);
+        }
+        if (t.over || t.total != tot || !t.b || t.n != t.want) {
+            vfree(t.b);
+            return vc_error_reply(p, VC_E_DAMAGED, 206, 0, out, octx);
+        }
+        e = zip_eocd(t.b, t.n);
+    }
     base = t.total - (long)t.n;
-    e = zip_eocd(t.b, t.n);
     if (e < 0) {
         vfree(t.b);
         return vc_error_reply(p, VC_E_FORMAT, 206, 0, out, octx);
@@ -1562,6 +1590,7 @@ static int play_zip_url(const char *url, const vc_params *p, vc_get_fn get, void
         if (cds > VC_ZIP_CDMAX)
             return vc_error_reply(p, VC_E_NOMEM, 206, (uint32_t)(cds >> 10) + 1, out, octx);
         col_init(&cd, cds);
+        cd.want = cds;
         range_of(rg, cdo, (unsigned long)cdo + cds - 1);
         r = get(gctx, url, rg, &cd.s);
         if (r || cd.status != 206 || cd.n != cds) {
@@ -1585,6 +1614,7 @@ static int play_zip_url(const char *url, const vc_params *p, vc_get_fn get, void
         if ((long)b >= t.total)
             b = (unsigned long)t.total - 1;
         col_init(&en, b - a + 1);
+        en.want = b - a + 1;
         range_of(rg, a, b);
         r = get(gctx, url, rg, &en.s);
         if (r || en.status != 206) {
