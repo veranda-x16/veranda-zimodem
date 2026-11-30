@@ -26,7 +26,8 @@ only as connections' data (Veranda's vrnet):
     (XON) [ 3 30 crc ] VPIC 1.0 GIF JPEG PNG BMP T4 CR LF
     (XON) NO CARRIER 3
 
-Stock Zimodem answers both with `ERROR`.
+Stock Zimodem answers both with `ERROR`. As everywhere in Zimodem, spaces
+between commands are skipped: Veranda's vrnet sends `AT +VPIC"?:0"`.
 
 ## Asking for a picture
 
