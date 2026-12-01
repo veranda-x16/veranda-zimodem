@@ -6,7 +6,7 @@
      vchip convert FILE PARAMS [-m BYTES] [-s HTTP] [-u NAME]
                                          the reply (VCHIP.md) on stdout; a ZIP
                                          in memory (its track by PARAMS)
-     vchip fetch URL PARAMS [-m BYTES] [-l LOG]
+     vchip fetch URL PARAMS [-m BYTES] [-c BYTES] [-l LOG]
                                          the URL fetched as the modem does
                                          (http; https as plain TCP, as the
                                          emulator's ATCS; a ZIP's track by
@@ -16,7 +16,8 @@
 
    With loops 0 (for ever) the reply is cut after 16 MB (as if stopped).
    PARAMS as AT+VCHIP's: "rate,loops,track", e.g. "5952,2,1". -m: the most
-   a file may be (default the firmware's, VC_MODEM_FILEMAX). MIT licence
+   a file may be (default the firmware's, VC_MODEM_FILEMAX); -c: the most
+   the ZIP cache keeps between songs (default VC_ZIP_CACHEMAX). MIT licence
    (see LICENSE.vpic). */
 #define _POSIX_C_SOURCE 200809L
 #include <errno.h>
@@ -372,7 +373,7 @@ static void stats(const uint8_t *b, size_t n, unsigned rate)
 
 int main(int argc, char **argv)
 {
-    size_t mem = 0, n;
+    size_t mem = 0, cmax = 0, n;
     unsigned st = 0;
     int i;
     const char *logn = NULL, *name = NULL;
@@ -387,13 +388,70 @@ int main(int argc, char **argv)
             logn = argv[++i];
         else if (!strcmp(argv[i], "-u"))
             name = argv[++i];
+        else if (!strcmp(argv[i], "-c"))
+            cmax = (size_t)strtoul(argv[++i], NULL, 0);
+    }
+    if (argc >= 2 && !strcmp(argv[1], "session")) {
+        size_t cm = 0;
+        char ln[2200];
+        for (i = 2; i + 1 < argc; ++i) {
+            if (!strcmp(argv[i], "-m"))
+                mem = (size_t)strtoul(argv[++i], NULL, 0);
+            else if (!strcmp(argv[i], "-c"))
+                cm = (size_t)strtoul(argv[++i], NULL, 0);
+            else if (!strcmp(argv[i], "-l"))
+                logn = argv[++i];
+        }
+        if (logn)
+            logf_ = fopen(logn, "a");
+        while (fgets(ln, sizeof ln, stdin)) {
+            char *sp = strchr(ln, ' '), *nl;
+            mem_t m = { 0, 0, 0 };
+            uint8_t len[4];
+            double t0 = now();
+            int r;
+            if ((nl = strchr(ln, '\n')) != NULL)
+                *nl = 0;
+            if (!strcmp(ln, "free")) {
+                vc_cache_free();
+                continue;
+            }
+            if (!sp)
+                continue;
+            *sp++ = 0;
+            memset(&p, 0, sizeof p);
+            if (vc_parse_params(sp, &p)) {
+                fprintf(stderr, "vchip: bad parameters \"%s\"\n", sp);
+                return 2;
+            }
+            p.filemax = mem;
+            p.cachemax = cm;
+            if (logf_)
+                fprintf(logf_, "VCHIP JOB %s %s\n", ln, sp);
+            r = vc_play_url(ln, &p, http_get, NULL, to_mem, &m);
+            if (logf_) {
+                fprintf(logf_, "VCHIP END %d %.3f s peak %lu cache %lu\n", r, now() - t0, (unsigned long)vc_peak,
+                        (unsigned long)vc_cache_held());
+                fflush(logf_);
+            }
+            len[0] = (uint8_t)m.n;
+            len[1] = (uint8_t)(m.n >> 8);
+            len[2] = (uint8_t)(m.n >> 16);
+            len[3] = (uint8_t)(m.n >> 24);
+            fwrite(len, 1, 4, stdout);
+            fwrite(m.b, 1, m.n, stdout);
+            fflush(stdout);
+            free(m.b);
+        }
+        vc_cache_free();
+        return 0;
     }
     if (argc >= 2 && !strcmp(argv[1], "info")) {
         printf("%s\n", VC_MODEM_IDENT);
         return 0;
     }
     if (argc < 4) {
-        fprintf(stderr, "usage: vchip info | convert FILE PARAMS | fetch URL PARAMS | stats FILE PARAMS\n");
+        fprintf(stderr, "usage: vchip info | convert FILE PARAMS | fetch URL PARAMS | stats FILE PARAMS | session\n");
         return 2;
     }
     if (vc_parse_params(argv[3], &p)) {
@@ -401,6 +459,7 @@ int main(int argc, char **argv)
         return 2;
     }
     p.filemax = mem;
+    p.cachemax = cmax;
     if (!strcmp(argv[1], "fetch")) {
         int r;
         double t0 = now();

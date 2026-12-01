@@ -13,6 +13,10 @@
 // one song at a time: its request, the work's state, the reply's ring
 class VchipJob;
 
+// the last ZIP's cache (src/vchip) let go when no song is being made (for
+// AT+VPIC, which wants the memory)
+void vchipCacheDrop();
+
 // the client a node of AT+VCHIP holds: its URL written to it (ATT), its
 // reply read from it (the packets) as it is made, then closed (NO CARRIER)
 class VchipClient : public WiFiClient

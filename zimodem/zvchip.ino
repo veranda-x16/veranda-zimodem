@@ -30,6 +30,7 @@
 #define VCHIP_RING 4096
 #define VCHIP_STACK 14336
 #define VCHIP_IDLE_MS 20000     // a server sending nothing this long: VC_E_TIMEOUT
+#define VCHIP_CACHE_MINFILE 32768  // a file's room less than this with the ZIP cache held: the cache let go
 
 static volatile bool vchipBusy = false;
 
@@ -306,6 +307,12 @@ static int vchipGet(void *ctx, const char *url, const char *range, vc_sink *sink
   return VC_E_NET;
 }
 
+void vchipCacheDrop()
+{
+  if(!vchipBusy)
+    vc_cache_free();
+}
+
 /*------------------------------------------------------------ the task */
 static void vchipTask(void *arg)
 {
@@ -317,9 +324,18 @@ static void vchipTask(void *arg)
   }
   else
   {
+    /* the last ZIP's cache: what this song cannot use let go (another
+       URL: all of it; another track: the next track's entry); all of it
+       when the heap is short */
+    vc_cache_trim(j->url, j->p.track);
+    size_t maxa = ESP.getMaxAllocHeap();
+    if(vc_cache_held() > 0 && maxa < VC_MODEM_RESERVE + VC_MODEM_INFLATE + VCHIP_CACHE_MINFILE)
+    {
+      vc_cache_free();
+      maxa = ESP.getMaxAllocHeap();
+    }
     /* a file (or a ZIP's entry) at most VC_MODEM_FILEMAX, and what the heap
        leaves after the reserve and a gzip's inflating */
-    size_t maxa = ESP.getMaxAllocHeap();
     size_t fm = VC_MODEM_FILEMAX;
     if(maxa < VC_MODEM_RESERVE + VC_MODEM_INFLATE + 4096)
       fm = 4096;
@@ -327,11 +343,16 @@ static void vchipTask(void *arg)
     if(fm > maxa - VC_MODEM_RESERVE - VC_MODEM_INFLATE)
       fm = maxa - VC_MODEM_RESERVE - VC_MODEM_INFLATE;
     j->p.filemax = fm;
+    /* the cache kept for the next song: at most half a file's room (and
+       VC_ZIP_CACHEMAX); a pack's next track kept only if this one's
+       playing still has fm (src/vchip) */
+    size_t cm = fm / 2 < VC_ZIP_CACHEMAX ? fm / 2 : VC_ZIP_CACHEMAX;
+    j->p.cachemax = cm < 4096 ? 1 : cm;
     j->p.cancel = &j->cancel;
     unsigned long t0 = millis();
     int r = vc_play_url(j->url, &j->p, vchipGet, j, vchipOut, j);
-    debugPrintf("vchip: %s: status %d, %lu ms, peak %u, file max %u\r\n", j->url, r, millis() - t0,
-                (unsigned)vc_peak, (unsigned)fm);
+    debugPrintf("vchip: %s: status %d, %lu ms, peak %u, file max %u, cache %u\r\n", j->url, r, millis() - t0,
+                (unsigned)vc_peak, (unsigned)fm, (unsigned)vc_cache_held());
   }
   j->done = true;
   j->release();

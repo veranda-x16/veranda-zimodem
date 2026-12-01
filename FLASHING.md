@@ -175,6 +175,9 @@ the page, as Veranda Web would have fetched it through the card anyway: the
 same server sees the same request (its User-Agent says the pictures are made
 by the modem). Nothing goes anywhere else. For Veranda Radio the card fetches
 the song you chose, from the address in the station (a ZIP of songs: its
-end, then the one track, by HTTP ranges; never the whole pack), with the
+end, then the one track, by HTTP ranges, with the next track's when it
+follows in the file, kept for the next song; never the whole pack: a
+server that sends on to the file's end is cut off once the asked bytes
+have come), with the
 User-Agent `VerandaRadio/1.0 (Commander X16; chip music by the modem)`. https pictures use Zimodem's own
 TLS (as `ATCS`), which encrypts but does not check the server's certificate.

@@ -73,10 +73,29 @@ the name's and extra's lengths the central directory's). A server that
 answers 200 instead of 206 to the first is asked again without `Range` and
 read from its start, the entries walked by their local headers, and the
 connection closed after the track's; the ZIP's tracks are then not known
-(offset 26: 0). One track is fetched at a time, as asked; the pack is never
-downloaded whole. Entries stored (method 0) or deflated (8). Any other URL
-(a `.vgm`, `.vgz`, `.zsm`) is fetched whole; a ZIP that comes so is read in
-memory.
+(offset 26: 0). A server that answers the first with the file's start
+(vgmrips.net's: `bytes 0-8192/<size>`) is asked for the end again by its
+numbers. One track is fetched at a time, as asked; the pack is never
+downloaded whole (a server that sends from the range's start to the file's
+end, as vgmrips.net's does, is read only as far as asked, then the
+connection is closed). Entries stored (method 0) or deflated (8). Any other
+URL (a `.vgm`, `.vgz`, `.zsm`) is fetched whole; a ZIP that comes so is read
+in memory.
+
+**The next song of the same pack** (each song is an `AT+VCHIP` of its own):
+the modem keeps the last ZIP's size, how its server answers a suffix Range
+(`bytes=-n`), and its central directory, so another track of the same URL is
+one request: its entry. When the next track's local header follows this
+track's data (within 4 KB: a pack's tracks usually lie in order), the
+entry's range runs on to the end of the next track's entry, and that is
+kept; the next track then plays with no request at all (in order: one
+request every second song). A track out of order costs one request. The
+size in each answer's `Content-Range` must be the kept one, and a kept
+entry's local header must match the central directory (method, name's
+length, CRC, sizes); else the pack is asked again from its end, once. The
+cache is let go for another URL (any `AT+VCHIP` of another song), for an
+`AT+VPIC`, and when the heap is short. A server without Range: the ZIP is
+walked each time, without first asking with `Range`.
 
 **Memory** (an ESP32 without PSRAM, about 150 KB free with Wi-Fi up): the
 file (or the ZIP's entry) is held whole, at most 112 KB and at most what the
@@ -84,7 +103,13 @@ heap's largest block leaves after a 24 KB reserve and 44 KB for inflating; a
 gzip (VGZ) is inflated as the stream is made (miniz's tinfl, a 32 KB window
 and 11 KB of state), from its start again for its tags and for each loop;
 a deflated ZIP entry is inflated whole first. A file of more than that:
-status 3 (vgmrips's VGZ files are 1-60 KB).
+status 3 (vgmrips's VGZ files are 1-60 KB). The pack's cache kept between
+songs: at most half of that file's room and at most 40 KB (the central
+directory, then the next track's entry); the next entry is kept only when
+this track's entry, its inflated file, the next entry and the central
+directory together fit the file's room, so the song being made has the
+memory one largest file has. With the cache held and less than 32 KB left
+for a file, the cache is let go first.
 
 ## The reply
 
@@ -185,10 +210,15 @@ integers only) built for a PC (`make -C host vchip`):
     vchip info                                  the identify line
     vchip convert FILE rate,loops,track [-m BYTES] [-s HTTP] [-u NAME]
                                                 the reply for a file (a ZIP's track in memory)
-    vchip fetch URL rate,loops,track [-m BYTES] [-l LOG]
+    vchip fetch URL rate,loops,track [-m BYTES] [-c BYTES] [-l LOG]
                                                 fetched as the modem does (plain HTTP; https as
                                                 plain TCP, as the emulator's ATCS), then the reply
     vchip stats FILE rate,loops,track           the stream's numbers: KB a second, writes in a tick
+    vchip session [-m BYTES] [-c BYTES] [-l LOG]
+                                                one fetch after another in one process (stdin's
+                                                lines "URL rate,loops,track"; each reply on stdout
+                                                after its length, 4 bytes), the pack's cache kept
+                                                between them as in the modem; -c: the cache's most
 
 On a PC the reply of loops 0 (for ever) stops after 16 MB. Veranda's gate
 radio uses it through the emulator's modem stand-in (`vchip=`);
@@ -203,4 +233,5 @@ which reads a reply back into its header, tags and writes),
 The firmware fetches only what it is asked for, one track at a time. For
 vgmrips.net's packs a station names the pack's ZIP (`/files/...zip`, which
 the site's robots.txt allows; its `.vgm` and `.vgz` paths it does not); the
-modem asks for the ZIP's end and the one track by ranges.
+modem asks for the ZIP's end and the one track by ranges (with, when it
+follows in the file, the next track's entry, kept for the next song).

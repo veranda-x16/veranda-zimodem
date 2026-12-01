@@ -1,7 +1,10 @@
 """test_vchip: VCHIP's conversion (zimodem/src/vchip, built as host/vchip)
 against its Python model (vchipmodel.py) byte for byte, the header's
 fields, the timing, the pitch, the SN76489's mapping, the loops, the
-errors, and a ZIP's track fetched by Range from vchipserve.py.
+errors, and a ZIP's track fetched by Range from vchipserve.py; songs one
+after another in one process ("vchip session"): the requests the server
+sees for each (a pack's cache, its next track fetched with the one before,
+a changed file seen and asked again).
 
     python3 test_vchip.py path/to/vchip
 
@@ -320,6 +323,152 @@ try:
         check(f == bytes(want), 'no Range: pack.zip track %d walked from its start (tracks 0)' % t)
     f = run('fetch', base + 'pack.zip', '5952,1,7')
     check(f[3] == 8, 'no Range: track 7: status 8')
+finally:
+    srv.terminate()
+    srv.wait()
+
+# 11. one song after another (the modem's AT+VCHIP jobs, one process: "vchip
+# session"): a pack's facts kept, its next track fetched with the one
+# before; the requests the server sees counted per song
+seq = os.path.join(T, 'seq.zip')
+
+
+def make_seq(path, order):
+    with zipfile.ZipFile(path, 'w') as z:
+        for nm, src, how in order:
+            z.writestr(nm, DATA[src], how)
+
+
+SEQ = [('seq/01 One.vgz', 'ym4m.vgz', zipfile.ZIP_STORED), ('seq/02 Two.vgm', 'sn.vgm', zipfile.ZIP_DEFLATED),
+       ('seq/03 Three.zsm', 'song.zsm', zipfile.ZIP_STORED), ('seq/notes.txt', 'other.vgm', zipfile.ZIP_STORED),
+       ('seq/04 Four.vgm', 'other.vgm', zipfile.ZIP_DEFLATED), ('seq/05 Five.vgz', 'ym4m.vgz', zipfile.ZIP_STORED),
+       ('seq/06 Six.vgm', 'sn.vgm', zipfile.ZIP_STORED)]
+make_seq(seq, SEQ)
+
+
+class Session:
+    def __init__(self, log, *opts):
+        self.log = log
+        self.p = subprocess.Popen([VC, 'session'] + [str(o) for o in opts], stdin=subprocess.PIPE,
+                                  stdout=subprocess.PIPE)
+        self.seen = len(open(log).read().splitlines()) if os.path.exists(log) else 0
+
+    def play(self, url, prm):
+        """the reply, and the requests the server saw for it"""
+        self.p.stdin.write(('%s %s\n' % (url, prm)).encode())
+        self.p.stdin.flush()
+        n = struct.unpack('<I', self.p.stdout.read(4))[0]
+        b = self.p.stdout.read(n)
+        time.sleep(0.3)
+        lines = open(self.log).read().splitlines()
+        new = lines[self.seen:]
+        self.seen = len(lines)
+        return b, new
+
+    def free(self):
+        self.p.stdin.write(b'free\n')
+        self.p.stdin.flush()
+
+    def close(self):
+        self.p.stdin.close()
+        self.p.wait()
+
+
+def want(path, t):
+    return M.convert(open(path, 'rb').read(), os.path.basename(path), 5952, 1, t, http=206)
+
+
+for mode, first in (((), 2), (('--badsuffix',), 3)):
+    tag = mode[0] if mode else 'Range'
+    make_seq(seq, SEQ)
+    srv, port, log = serve(*mode)
+    try:
+        base = 'http://127.0.0.1:%d/' % port
+        S = Session(log)
+        got = []
+        for t in (1, 2, 3, 4, 5):
+            f, rq = S.play(base + 'seq.zip', '5952,1,%d' % t)
+            check(f == want(seq, t), '%s: session, seq.zip track %d the model\'s' % (tag, t))
+            got.append(len(rq))
+        check(got == [first, 0, 1, 0, 1], '%s: tracks 1-5 in order: %d requests, then 0, 1, 0, 1 %r' % (tag, first, got))
+        # random order: one request each (the next one's entry not used: let go)
+        for t in (2, 6, 3):
+            f, rq = S.play(base + 'seq.zip', '5952,1,%d' % t)
+            check(f == want(seq, t) and len(rq) == 1, '%s: out of order, track %d: one request %r' % (tag, t, rq))
+        f, rq = S.play(base + 'seq.zip', '5952,1,9')
+        check(f[3] == 8 and len(rq) == first - 1,
+              '%s: track 9 of 6: status 8, asked from the start (the pack may have grown) %r' % (tag, rq))
+        # another URL: from the start; and back: from the start again
+        f, rq = S.play(base + 'pack.zip', '5952,1,2')
+        check(f == M.convert(DATA['pack.zip'], 'pack.zip', 5952, 1, 2, http=206) and len(rq) == first,
+              '%s: another URL from its start (%d requests) %r' % (tag, first, rq))
+        f, rq = S.play(base + 'seq.zip', '5952,1,2')
+        check(f == want(seq, 2) and len(rq) == first, '%s: back to seq.zip: from its start %r' % (tag, rq))
+        # a whole file between: the cache let go
+        f, rq = S.play(base + 'sn.vgm', '5952,1,0')
+        check(f == M.convert(DATA['sn.vgm'], base + 'sn.vgm', 5952, 1, 0, http=200) and len(rq) == 1, '%s: a VGM between' % tag)
+        f, rq = S.play(base + 'seq.zip', '5952,1,1')
+        check(f == want(seq, 1) and len(rq) == first, '%s: after a VGM, seq.zip from its start %r' % (tag, rq))
+        # the file changed (another size): seen by the entry's Content-Range, asked again from the start
+        make_seq(seq, list(reversed(SEQ)))
+        f, rq = S.play(base + 'seq.zip', '5952,1,4')
+        check(f == want(seq, 4) and len(rq) == 1 + first,
+              '%s: the file changed: the stale request, then from the start (%d) %r' % (tag, 1 + first, rq))
+        f, rq = S.play(base + 'seq.zip', '5952,1,5')
+        check(f == want(seq, 5) and len(rq) == 0, '%s: the changed file\'s next track came with it' % tag)
+        # the same size, its entries elsewhere: the local header not where the cache says
+        SAME = [SEQ[1], SEQ[0]] + SEQ[2:]
+        make_seq(seq, SAME)
+        f, rq = S.play(base + 'seq.zip', '5952,1,1')
+        check(f == want(seq, 1) and len(rq) == 1 + first,
+              '%s: same size, moved entries: from the start %r' % (tag, rq))
+        # the file gone: the error as before
+        os.rename(seq, seq + '.away')
+        f, rq = S.play(base + 'seq.zip', '5952,1,3')
+        check(f[3] == 1 and struct.unpack_from('<H', f, 28)[0] == 404, '%s: the file gone: status 1, HTTP 404' % tag)
+        os.rename(seq + '.away', seq)
+        S.close()
+        # the big pack: its central directory asked apart once
+        S = Session(log)
+        f, rq = S.play(base + 'big.zip', '5952,1,1')
+        check(f == M.convert(open(big, 'rb').read(), 'big.zip', 5952, 1, 1, http=206) and len(rq) == first + 1,
+              '%s: big.zip track 1: %d requests %r' % (tag, first + 1, rq))
+        f, rq = S.play(base + 'big.zip', '5952,1,2')
+        check(M.parse(f)['kind'] == 0x43 and len(rq) == 0, '%s: big.zip track 2: none %r' % (tag, rq))
+        S.close()
+        # a cache of nothing but the facts (-c 1): the end by its numbers and the entry
+        make_seq(seq, SEQ)
+        S = Session(log, '-c', 1)
+        n = [len(S.play(base + 'seq.zip', '5952,1,%d' % t)[1]) for t in (1, 2)]
+        check(n == [first, 2], '%s: -c 1: %d, then 2 requests %r' % (tag, first, n))
+        f, rq = S.play(base + 'seq.zip', '5952,1,3')
+        check(f == want(seq, 3) and all(re.search(r'range=bytes=\d+-\d+ ', ln) for ln in rq),
+              '%s: -c 1: by numbers only %r' % (tag, rq))
+        S.close()
+        # little memory (-m): the next track not kept when this one's playing would not have it
+        sz = max(i.compress_size for i in zipfile.ZipFile(seq).infolist())
+        S = Session(log, '-m', sz + 2048)
+        n = [len(S.play(base + 'seq.zip', '5952,1,%d' % t)[1]) for t in (2, 3)]
+        check(n == [first, 1], '%s: -m %d: track 3 (%d bytes) not kept with 2 %r' % (tag, sz + 2048, sz, n))
+        S.free()
+        n = [len(S.play(base + 'seq.zip', '5952,1,%d' % t)[1]) for t in (3,)]
+        check(n == [first], '%s: "free": from the start %r' % (tag, n))
+        S.close()
+    finally:
+        srv.terminate()
+        srv.wait()
+
+# no Range: walked each time, the first request (Range answered 200) not asked again
+srv, port, log = serve('--norange')
+try:
+    base = 'http://127.0.0.1:%d/' % port
+    S = Session(log)
+    for t, n in ((1, 2), (3, 1), (2, 1)):
+        f, rq = S.play(base + 'seq.zip', '5952,1,%d' % t)
+        w = bytearray(M.convert(open(seq, 'rb').read(), 'seq.zip', 5952, 1, t, http=200))
+        w[26] = 0
+        check(f == bytes(w) and len(rq) == n, 'no Range: session track %d walked, %d requests %r' % (t, n, rq))
+    S.close()
 finally:
     srv.terminate()
     srv.wait()
