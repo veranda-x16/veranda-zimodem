@@ -488,6 +488,10 @@ ZResult ZCommand::doVpicCommand(uint8_t *vbuf, int vlen)
     return ZERROR;
   if(vpicBusy)
     return ZERROR;
+#if INCLUDE_VCHIP
+  if(!ident)
+    vchipCacheDrop();   // (Veranda Radio's pack cache: the picture's memory first)
+#endif
   VpicJob *j = new VpicJob();
   if(j == NULL)
     return ZERROR;

@@ -18,7 +18,7 @@
 size_t vc_peak;
 
 /*---------------------------------------------------------------- memory */
-static size_t held;
+static size_t held, cheld;      /* (this song's, the ZIP cache's: zc) */
 
 static void *vmalloc(size_t n)
 {
@@ -27,8 +27,8 @@ static void *vmalloc(size_t n)
         return NULL;
     *p = n;
     held += n;
-    if (held > vc_peak)
-        vc_peak = held;
+    if (held + cheld > vc_peak)
+        vc_peak = held + cheld;
     return p + 1;
 }
 
@@ -1128,7 +1128,7 @@ static int playable(const uint8_t *nm, unsigned l)
 }
 
 typedef struct {
-    uint32_t off, csize, usize;
+    uint32_t off, csize, usize, crc;
     unsigned method, flags, nlen, elen;
     char name[256];
 } zent;
@@ -1172,6 +1172,7 @@ static int zip_index(const uint8_t *cd, size_t n, unsigned entries, int track, z
                 z->method = le16(cd + o + 10);
                 z->csize = le32(cd + o + 20);
                 z->usize = le32(cd + o + 24);
+                z->crc = le32(cd + o + 16);
                 z->nlen = nl;
                 z->elen = el;
                 z->off = le32(cd + o + 42);
@@ -1528,112 +1529,411 @@ static void range_of(char *s, unsigned long a, unsigned long b)
     }
 }
 
-static int play_zip_url(const char *url, const vc_params *p, vc_get_fn get, void *gctx, vc_out_fn out, void *octx)
+/* The last ZIP's facts, kept between songs (each song is a request of its
+   own, AT+VCHIP's): its size, how its server answers Range, its central
+   directory, and the next track's entry when it came with this one's; so
+   a pack's next track costs one request, or none. One URL at a time, at
+   most p->cachemax bytes (the central directory and the next entry), let
+   go for another URL (vc_cache_trim, vc_cache_free). The size is checked
+   against each answer's Content-Range; facts the file no longer has: the
+   cache dropped and the track asked again from the start (ZR_STALE). */
+static struct {
+    char *url;
+    long total;                 /* the file's size */
+    int bad;                    /* "bytes=-n" answered with the file's start (vgmrips.net) */
+    int norange;                /* Range answered 200 (the ZIP walked) */
+    uint8_t *cd;                /* its central directory (NULL: not kept) */
+    uint32_t cds;
+    unsigned ents;
+    int ptrack;                 /* the track whose entry is in pb (0: none) */
+    uint32_t poff;              /* (its local header's offset) */
+    uint8_t *pb;                /* its local header and data (and up to 63 bytes more) */
+    size_t pn;
+} zc;
+
+#define ZR_STALE (-100)         /* (not a status: the cache's facts are not the file's) */
+#define ZR_WALK  (-101)         /* (not a status: a server without Range) */
+
+static void *zc_malloc(size_t n)
 {
-    col_t t, cd, en;
+    size_t *q = (size_t *)malloc(n + sizeof(size_t));
+    if (!q)
+        return NULL;
+    *q = n;
+    cheld += n;
+    if (held + cheld > vc_peak)
+        vc_peak = held + cheld;
+    return q + 1;
+}
+
+static void zc_free(void *q)
+{
+    size_t *p;
+    if (!q)
+        return;
+    p = (size_t *)q - 1;
+    cheld -= *p;
+    free(p);
+}
+
+/* a buffer of ours (vmalloc's) given to the cache, made n bytes */
+static uint8_t *to_cache(uint8_t *b, size_t n)
+{
+    size_t *p = (size_t *)b - 1, *q;
+    held -= *p;
+    if (n < *p && (q = (size_t *)realloc(p, n + sizeof(size_t))) != NULL)
+        p = q;
+    if (n < *p)
+        *p = n;
+    cheld += *p;
+    return (uint8_t *)(p + 1);
+}
+
+static void cache_pf_free(void)
+{
+    zc_free(zc.pb);
+    zc.pb = NULL;
+    zc.pn = 0;
+    zc.ptrack = 0;
+    zc.poff = 0;
+}
+
+void vc_cache_free(void)
+{
+    cache_pf_free();
+    zc_free(zc.cd);
+    zc_free(zc.url);
+    memset(&zc, 0, sizeof zc);
+}
+
+void vc_cache_trim(const char *url, int track)
+{
+    if (zc.url && (!url || strcmp(zc.url, url)))
+        vc_cache_free();
+    if (zc.ptrack && zc.ptrack != (track ? track : 1))
+        cache_pf_free();
+}
+
+size_t vc_cache_held(void)
+{
+    return cheld;
+}
+
+static size_t cachemax(const vc_params *p)
+{
+    return p->cachemax ? p->cachemax : VC_ZIP_CACHEMAX;
+}
+
+static void cache_set(const char *url, long total, int bad, int norange)
+{
+    if (!zc.url || strcmp(zc.url, url)) {
+        size_t l = strlen(url);
+        vc_cache_free();
+        zc.url = (char *)zc_malloc(l + 1);
+        if (!zc.url)
+            return;
+        memcpy(zc.url, url, l + 1);
+    }
+    zc.total = total;
+    zc.bad = bad;
+    zc.norange = norange;
+}
+
+/* a ZIP's central directory, from its end (cached: the size and the
+   server's ways known, the end asked by its numbers): *cdb (vmalloc's, the
+   central directory at its start), 0; else a VC_E_* (*http, *detail for
+   its reply), ZR_WALK or ZR_STALE */
+static int zip_cd(const char *url, vc_get_fn get, void *gctx, int cached, uint8_t **cdb, uint32_t *cdsp,
+                  unsigned *entsp, long *totalp, int *badp, unsigned *http, uint32_t *detail)
+{
+    col_t t, cd;
     char rg[64];
-    int r, track = p->track ? p->track : 1, found, cnt;
-    long e, base;
+    int r;
+    long e, base, tot;
     uint32_t cdo, cds;
     unsigned ents;
-    const uint8_t *cdp;
-    zent z;
+    *cdb = NULL;
+    *http = 206;
+    *detail = 0;
+    *badp = 0;
+    int numbers = cached;       /* (the end asked by its numbers) */
     col_init(&t, VC_ZIP_TAIL + 1024);
-    col_init(&cd, 0);
-    r = get(gctx, url, "bytes=-8192", &t.s);
-    if (!r && t.status == 200) {
-        vfree(t.b);
-        return play_zip_walk(url, p, get, gctx, out, octx);
+    if (!cached) {
+        r = get(gctx, url, "bytes=-8192", &t.s);
+        if (!r && t.status == 200) {
+            vfree(t.b);
+            *http = 200;
+            return ZR_WALK;
+        }
+        if (r || t.status != 206) {
+            vfree(t.b);
+            *http = t.status;
+            return r ? r : VC_E_HTTP;
+        }
+        if (t.total < 0 || (!t.b && !t.over)) {
+            vfree(t.b);
+            return VC_E_DAMAGED;
+        }
+        tot = t.total;
+        e = t.over || !t.b ? -1 : zip_eocd(t.b, t.n);
+        if (t.over || ((e < 0 || (size_t)e + 22 + le16(t.b + e + 20) != t.n) && t.total > (long)t.n)) {
+            /* a server that answers "bytes=-8192" with the file's start
+               (vgmrips.net's: "bytes 0-8192/total"): the end asked again
+               by its numbers, now that the size is known */
+            vfree(t.b);
+            *badp = 1;
+            numbers = 1;
+        }
+    } else {
+        tot = zc.total;
+        *badp = zc.bad;
     }
-    if (r || t.status != 206) {
-        vfree(t.b);
-        return vc_error_reply(p, r ? r : VC_E_HTTP, t.status, 0, out, octx);
-    }
-    if (t.total < 0 || (!t.b && !t.over)) {
-        vfree(t.b);
-        return vc_error_reply(p, VC_E_DAMAGED, 206, 0, out, octx);
-    }
-    e = t.over || !t.b ? -1 : zip_eocd(t.b, t.n);
-    if (t.over || ((e < 0 || (size_t)e + 22 + le16(t.b + e + 20) != t.n) && t.total > (long)t.n)) {
-        /* a server that answers "bytes=-8192" with the file's start
-           (vgmrips.net's: "bytes 0-8192/total"): the end asked again by
-           its numbers, now that the size is known */
-        long tot = t.total;
-        vfree(t.b);
+    if (numbers) {
         col_init(&t, VC_ZIP_TAIL + 1024);
         t.want = (size_t)(tot > 8192 ? 8192 : tot);
         range_of(rg, (unsigned long)(tot - (long)t.want), (unsigned long)tot - 1);
         r = get(gctx, url, rg, &t.s);
         if (r || t.status != 206) {
             vfree(t.b);
-            return vc_error_reply(p, r ? r : VC_E_HTTP, t.status, 0, out, octx);
+            *http = t.status;
+            return !r && cached ? ZR_STALE : r ? r : VC_E_HTTP;
         }
         if (t.over || t.total != tot || !t.b || t.n != t.want) {
             vfree(t.b);
-            return vc_error_reply(p, VC_E_DAMAGED, 206, 0, out, octx);
+            return cached ? ZR_STALE : VC_E_DAMAGED;
         }
         e = zip_eocd(t.b, t.n);
     }
-    base = t.total - (long)t.n;
+    base = tot - (long)t.n;
     if (e < 0) {
         vfree(t.b);
-        return vc_error_reply(p, VC_E_FORMAT, 206, 0, out, octx);
+        return cached ? ZR_STALE : VC_E_FORMAT;
     }
     ents = le16(t.b + e + 10);
     cds = le32(t.b + e + 12);
     cdo = le32(t.b + e + 16);
-    if ((long)cdo >= base && (long)cdo + (long)cds <= t.total)
-        cdp = t.b + (cdo - base);
-    else {
+    if ((long)cdo >= base && (long)cdo + (long)cds <= tot) {
+        memmove(t.b, t.b + (cdo - base), cds);
+        *cdb = t.b;
+    } else {
         vfree(t.b);
-        t.b = NULL;
-        if (cds > VC_ZIP_CDMAX)
-            return vc_error_reply(p, VC_E_NOMEM, 206, (uint32_t)(cds >> 10) + 1, out, octx);
+        if (cds > VC_ZIP_CDMAX) {
+            *detail = (uint32_t)(cds >> 10) + 1;
+            return VC_E_NOMEM;
+        }
         col_init(&cd, cds);
         cd.want = cds;
         range_of(rg, cdo, (unsigned long)cdo + cds - 1);
         r = get(gctx, url, rg, &cd.s);
-        if (r || cd.status != 206 || cd.n != cds) {
+        if (r || cd.status != 206 || cd.n != cds || (cd.total >= 0 && cd.total != tot)) {
             vfree(cd.b);
-            return vc_error_reply(p, r ? r : cd.status == 206 ? VC_E_DAMAGED : VC_E_HTTP, cd.status, 0, out, octx);
+            *http = cd.status;
+            if (!r && cached)
+                return ZR_STALE;
+            return r ? r : cd.status == 206 ? VC_E_DAMAGED : VC_E_HTTP;
         }
-        cdp = cd.b;
+        *cdb = cd.b;
+    }
+    *cdsp = cds;
+    *entsp = ents;
+    *totalp = tot;
+    return 0;
+}
+
+/* a ZIP's entry (and the next's) by Range: its bytes from the start in b
+   (n1), then the next's in b2 (n2), then done */
+typedef struct {
+    vc_sink s;
+    unsigned status;
+    long total;
+    uint8_t *b, *b2;
+    size_t n, n1, n2;
+} ent_t;
+
+static int ent_begin(vc_sink *s, unsigned status, int partial, long total)
+{
+    ent_t *c = (ent_t *)s;
+    (void)partial;
+    c->status = status;
+    c->total = total;
+    return status == 206 ? 0 : 1;
+}
+
+static int ent_data(vc_sink *s, const uint8_t *p, size_t n)
+{
+    ent_t *c = (ent_t *)s;
+    while (n && c->n < c->n1 + c->n2) {
+        size_t k;
+        if (c->n < c->n1) {
+            k = c->n1 - c->n < n ? c->n1 - c->n : n;
+            memcpy(c->b + c->n, p, k);
+        } else {
+            k = c->n1 + c->n2 - c->n < n ? c->n1 + c->n2 - c->n : n;
+            memcpy(c->b2 + (c->n - c->n1), p, k);
+        }
+        c->n += k;
+        p += k;
+        n -= k;
+    }
+    /* (vgmrips.net's server sends to the file's end whatever the Range
+       says: what was asked, then closed) */
+    return c->n >= c->n1 + c->n2 ? 1 : 0;
+}
+
+/* a local header at b (n bytes) whose data (z's csize) is all there: the
+   data's offset, else 0; strict: its method, name's length, CRC and sizes
+   z's too (the central directory's: the cache's, perhaps not the file's) */
+static size_t local_data(const uint8_t *b, size_t n, const zent *z, int strict)
+{
+    size_t d;
+    if (n < 30 || le32(b) != 0x04034B50)
+        return 0;
+    if (strict && (le16(b + 8) != z->method || le16(b + 26) != z->nlen ||
+                   (!(le16(b + 6) & 8) && (le32(b + 14) != z->crc || le32(b + 18) != z->csize || le32(b + 22) != z->usize))))
+        return 0;
+    d = 30 + le16(b + 26) + le16(b + 28);
+    return d + z->csize <= n ? d : 0;
+}
+
+/* a ZIP's track by Range; cached: from the cache's facts (ZR_STALE: they
+   are not the file's, nothing sent yet) */
+static int zip_try(const char *url, const vc_params *p, vc_get_fn get, void *gctx, vc_out_fn out, void *octx,
+                   int cached)
+{
+    uint8_t *cdb = NULL;
+    const uint8_t *cdp;
+    uint32_t cds, detail;
+    unsigned ents, http;
+    long total;
+    int r, bad = 0, found, found2 = 0, cnt, track = p->track ? p->track : 1;
+    zent z, z2;
+    if (cached && zc.norange)
+        return play_zip_walk(url, p, get, gctx, out, octx);
+    if (cached && zc.cd) {
+        cdp = zc.cd;
+        cds = zc.cds;
+        ents = zc.ents;
+        total = zc.total;
+    } else {
+        r = zip_cd(url, get, gctx, cached, &cdb, &cds, &ents, &total, &bad, &http, &detail);
+        if (r == ZR_WALK) {
+            cache_set(url, -1, 0, 1);
+            return play_zip_walk(url, p, get, gctx, out, octx);
+        }
+        if (r == ZR_STALE)
+            return r;
+        if (r)
+            return vc_error_reply(p, r, http, detail, out, octx);
+        cdp = cdb;
     }
     cnt = zip_index(cdp, cds, ents, track, &z, &found);
-    vfree(t.b);
-    vfree(cd.b);
-    if (cnt < 0)
-        return vc_error_reply(p, VC_E_DAMAGED, 206, 0, out, octx);
-    if (!found)
-        return vc_error_reply(p, VC_E_NOTRACK, 206, 0, out, octx);
+    if (cnt < 0 || !found) {
+        vfree(cdb);
+        if (cached)
+            return ZR_STALE;
+        return vc_error_reply(p, cnt < 0 ? VC_E_DAMAGED : VC_E_NOTRACK, 206, 0, out, octx);
+    }
+    if (cnt > track)
+        zip_index(cdp, cds, ents, track + 1, &z2, &found2);
+    if (cdb) {
+        /* the facts kept, and the central directory if it fits */
+        cache_set(url, total, bad, 0);
+        if (zc.url && !zc.cd && cds <= cachemax(p)) {
+            zc.cd = to_cache(cdb, cds);
+            zc.cds = cds;
+            zc.ents = ents;
+        } else
+            vfree(cdb);
+        cdb = NULL;
+    }
     if (z.csize > filemax(p) || z.usize > filemax(p))
         return vc_error_reply(p, VC_E_FILEBIG, 206, (uint32_t)(filemax(p) >> 10), out, octx);
+    if (zc.ptrack == track && zc.pb) {
+        /* fetched with the track before it: no request */
+        size_t d = zc.poff == z.off ? local_data(zc.pb, zc.pn, &z, 1) : 0;
+        if (d) {
+            r = play_entry(zc.pb + d, &z, 206, track, cnt, p, out, octx);
+            cache_pf_free();
+            return r;
+        }
+        cache_pf_free();
+    }
     {
-        unsigned long a = z.off, b = a + 30 + z.nlen + z.elen + z.csize + 64 - 1;
-        size_t d;
-        if ((long)b >= t.total)
-            b = (unsigned long)t.total - 1;
-        col_init(&en, b - a + 1);
-        en.want = b - a + 1;
-        range_of(rg, a, b);
+        /* the entry (its local header's name and extra may be longer than
+           the central directory's: 64 bytes more); and the next track's
+           when it follows (its local header within VC_ZIP_GAP of this
+           data's end), both fit the cache, and this one's playing still
+           has filemax: then kept for it */
+        unsigned long a = z.off, b = a + 30 + z.nlen + z.elen + z.csize + 64 - 1, a2 = 0, b2 = 0;
+        char rg[64];
+        size_t d, keep = zc.cd ? zc.cds : 0, own = z.method == 8 ? z.usize : 0;
+        ent_t en;
+        if ((long)a + 30 > total)
+            return cached ? ZR_STALE : vc_error_reply(p, VC_E_DAMAGED, 206, 0, out, octx);
+        if ((long)b >= total)
+            b = (unsigned long)total - 1;
+        memset(&en, 0, sizeof en);
+        en.s.begin = ent_begin;
+        en.s.data = ent_data;
+        en.total = -1;
+        en.n1 = b - a + 1;
+        if (found2 && zc.url && z2.off >= a + 30 + z.nlen + z.csize && z2.off - (a + 30 + z.nlen + z.csize) <= VC_ZIP_GAP &&
+            (z2.method == 0 || z2.method == 8) && z2.csize <= filemax(p) && z2.usize <= filemax(p)) {
+            a2 = z2.off;
+            b2 = a2 + 30 + z2.nlen + z2.elen + z2.csize + 64 - 1;
+            if ((long)b2 >= total)
+                b2 = (unsigned long)total - 1;
+            if (a2 <= b2 && keep + (b2 - a2 + 1) <= cachemax(p) && (a2 - a) + (b2 - a2 + 1) + own + keep <= filemax(p)) {
+                en.n1 = a2 - a;
+                en.n2 = b2 - a2 + 1;
+            }
+        }
+        en.b = (uint8_t *)vmalloc(en.n1);
+        if (!en.b)
+            return vc_error_reply(p, VC_E_NOMEM, 206, (uint32_t)(en.n1 >> 10) + 1, out, octx);
+        if (en.n2 && (en.b2 = (uint8_t *)zc_malloc(en.n2)) == NULL)
+            en.n2 = 0;
+        range_of(rg, a, a + en.n1 + en.n2 - 1);
         r = get(gctx, url, rg, &en.s);
         if (r || en.status != 206) {
             vfree(en.b);
+            zc_free(en.b2);
+            if (cached && !r)
+                return ZR_STALE;
             return vc_error_reply(p, r ? r : VC_E_HTTP, en.status, 0, out, octx);
         }
-        if (en.n < 30 || le32(en.b) != 0x04034B50) {
+        d = local_data(en.b, en.n < en.n1 ? en.n : en.n1, &z, cached);
+        if (!d || (en.total >= 0 && en.total != total)) {
             vfree(en.b);
-            return vc_error_reply(p, VC_E_DAMAGED, 206, 0, out, octx);
+            zc_free(en.b2);
+            return cached ? ZR_STALE : vc_error_reply(p, VC_E_DAMAGED, 206, 0, out, octx);
         }
-        d = 30 + le16(en.b + 26) + le16(en.b + 28);
-        if (d + z.csize > en.n) {
-            vfree(en.b);
-            return vc_error_reply(p, VC_E_DAMAGED, 206, 0, out, octx);
-        }
+        if (en.n2 && en.n == en.n1 + en.n2 && local_data(en.b2, en.n2, &z2, 1)) {
+            zc.ptrack = track + 1;
+            zc.poff = (uint32_t)a2;
+            zc.pb = en.b2;
+            zc.pn = en.n2;
+        } else
+            zc_free(en.b2);
         r = play_entry(en.b + d, &z, 206, track, cnt, p, out, octx);
         vfree(en.b);
         return r;
     }
+}
+
+static int play_zip_url(const char *url, const vc_params *p, vc_get_fn get, void *gctx, vc_out_fn out, void *octx)
+{
+    int r;
+    vc_cache_trim(url, p->track);
+    if (zc.url) {
+        r = zip_try(url, p, get, gctx, out, octx, 1);
+        if (r != ZR_STALE)
+            return r;
+        /* (the file changed: from the start, once) */
+        vc_cache_free();
+    }
+    r = zip_try(url, p, get, gctx, out, octx, 0);
+    return r == ZR_STALE ? vc_error_reply(p, VC_E_DAMAGED, 206, 0, out, octx) : r;
 }
 
 static int is_zip_url(const char *url)
@@ -1649,9 +1949,10 @@ int vc_play_url(const char *url, const vc_params *p, vc_get_fn get, void *gctx, 
     col_t c;
     int r;
     held = 0;
-    vc_peak = 0;
+    vc_peak = cheld;
     if (is_zip_url(url))
         return play_zip_url(url, p, get, gctx, out, octx);
+    vc_cache_free();
     col_init(&c, filemax(p));
     r = get(gctx, url, NULL, &c.s);
     if (c.over) {

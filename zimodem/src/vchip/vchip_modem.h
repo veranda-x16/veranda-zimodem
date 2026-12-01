@@ -22,6 +22,11 @@
 /* a ZIP's end asked first, and its central directory at most */
 #define VC_ZIP_TAIL 8192
 #define VC_ZIP_CDMAX (64UL * 1024)
+/* the ZIP cache between songs at most (a pack's central directory and its
+   next track's entry), and the most between a track's data and the next
+   track's local header for the next to come with it */
+#define VC_ZIP_CACHEMAX (40UL * 1024)
+#define VC_ZIP_GAP 4096
 
 /* the URL's length at most */
 #define VC_MODEM_URLMAX 1024

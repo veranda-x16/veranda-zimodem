@@ -53,7 +53,10 @@ typedef struct {
     unsigned rate;              /* centi-Hz, 1000-24000 */
     int loops;                  /* 0-255 (0: for ever) */
     int track;                  /* in a ZIP: 1-255 (0 is 1) */
-    size_t filemax;             /* the most a file (or a ZIP's entry) may be (0: VC_FILEMAX) */
+    size_t filemax;             /* the most a file (or a ZIP's entry) may be (0: VC_MODEM_FILEMAX) */
+    size_t cachemax;            /* the most the ZIP cache keeps between songs: a pack's central
+                                   directory and its next track's entry (0: VC_ZIP_CACHEMAX; 1:
+                                   only the pack's size and its server's ways) */
     volatile int *cancel;       /* non-zero: stop (VC_E_CANCEL); may be NULL */
 } vc_params;
 
@@ -80,8 +83,16 @@ typedef int (*vc_get_fn)(void *ctx, const char *url, const char *range, vc_sink 
 int vc_parse_params(const char *s, vc_params *p);
 
 /* the song at url: fetched (a ZIP's one track by Range), converted, the
-   reply to out: its status */
+   reply to out: its status. A ZIP's facts are kept for the next song of
+   the same URL (its size, its server's ways, its central directory, the
+   next track's entry when it came with this one's: vc_cache_*) */
 int vc_play_url(const char *url, const vc_params *p, vc_get_fn get, void *gctx, vc_out_fn out, void *octx);
+
+/* the ZIP cache: all of it let go; what url's track does not need let go
+   (another URL: all; another track: the next track's entry); its bytes */
+void vc_cache_free(void);
+void vc_cache_trim(const char *url, int track);
+size_t vc_cache_held(void);
 
 /* a file in memory (a VGM, VGZ, ZSM or ZIP): name its file name for the
    tags, http the HTTP status for the header */
