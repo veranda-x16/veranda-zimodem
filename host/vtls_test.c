@@ -108,6 +108,15 @@ static void unit(void)
   CHECK(vt_parse_cmd("=STARTTLS3", 10, &a) == VT_CMD_BAD);
   CHECK(vt_parse_cmd("=START", 6, &a) == VT_CMD_BAD);
   CHECK(vt_parse_cmd("=STARTTLS,99999999999", 21, &a) == VT_CMD_BAD);
+  CHECK(vt_parse_cmd("=NEXT0", 6, &a) == VT_CMD_NEXT && a == 0);
+  CHECK(vt_parse_cmd("=next0", 6, &a) == VT_CMD_NEXT && a == 0);
+  CHECK(vt_parse_cmd("=Next1", 6, &a) == VT_CMD_NEXT && a == 1);
+  CHECK(vt_parse_cmd("=NEXT0\r", 7, &a) == VT_CMD_NEXT && a == 0);
+  CHECK(vt_parse_cmd("=NEXT", 5, &a) == VT_CMD_BAD);
+  CHECK(vt_parse_cmd("=NEXT2", 6, &a) == VT_CMD_BAD);
+  CHECK(vt_parse_cmd("=NEXT00", 7, &a) == VT_CMD_BAD);
+  CHECK(vt_parse_cmd("=NEXT,0", 7, &a) == VT_CMD_BAD);
+  CHECK(vt_parse_cmd("NEXT0", 5, &a) == VT_CMD_BAD);
   /* the settings file */
   a = 7;
   CHECK(vt_parse_settings("", 0, &a) == 0 && a == 7);

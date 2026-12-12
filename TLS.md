@@ -20,10 +20,14 @@ is not right now fails instead of connecting.
 | `AT+VTLS?` | `VTLS 1.1 VERIFY=1 CLOCK=1 ROOTS=113 2026-12-03 STARTTLS`<br>`LAST 0 api.anthropic.com OK`<br>`OK` | the version, the setting, whether the clock is set, the roots and their date, then the last TLS connection's result |
 | `AT+VTLS=1` | `OK` | check certificates (the default) |
 | `AT+VTLS=0` | `OK` | do not check them (see below) |
+| `AT+VTLS=NEXT0` | `OK` | the next `ATCS`/`ATDS` (or `AT+VTLS=STARTTLS`) alone is not checked; every other connection is checked as set |
+| `AT+VTLS=NEXT1` | `OK` | that cancelled |
 | `AT+VTLS=STARTTLS` | `OK`, or `TLS ERROR <code> <text>` and `ERROR` | make the current connection TLS |
 | `AT+VTLS=STARTTLS,<id>` | as above | make connection `<id>` TLS |
 
-`AT+VTLS` alone is `AT+VTLS?`. Stock Zimodem and Veranda Zimodem 1.0
+`AT+VTLS` alone is `AT+VTLS?`. While an `AT+VTLS=NEXT0` is waiting
+for its connection, the first line ends with ` NEXT0`
+(`... 2026-12-03 STARTTLS NEXT0`). Stock Zimodem and Veranda Zimodem 1.0
 answer `ERROR` to `AT+VTLS?`: that is how a program tells them apart.
 
 The setting is saved like Zimodem's own: `AT+VTLS=0` lasts until the card
@@ -33,7 +37,8 @@ format is unchanged); `AT&F` puts checking back on.
 
 The `LAST` line: `LAST <code> <host> <text>`, the codes below. After a
 connection that was made: `LAST 0 <host> OK`, or `OK, dates not checked`
-(the clock was not set yet), or `OK, not checked` (`AT+VTLS=0`). Before
+(the clock was not set yet), or `OK, not checked` (`AT+VTLS=0`), or
+`OK, not checked (one connection)` (`AT+VTLS=NEXT0`). Before
 any: `LAST 0 - no TLS connection yet`.
 
 ## What is checked
@@ -100,7 +105,22 @@ server or BBS at home):
     ATCS"myserver.lan:993"
 
 and `AT+VTLS=1` afterwards. `AT&W` after `AT+VTLS=0` makes it last over a
-restart. With checking off the connection is encrypted but, as in
+restart.
+
+For one connection only, `AT+VTLS=NEXT0` is better: it leaves checking on
+for everything else, including a picture or a song the card fetches in
+the background meanwhile (`AT+VPIC`, `AT+VCHIP`):
+
+    AT+VTLS=NEXT0
+    ATCS"capsule.example:1965"
+
+The next `ATCS` or `ATDS` (or `AT+VTLS=STARTTLS`) is made without the
+certificate check, whether it connects or not, and the one after it is
+checked again. A plain `ATC` or an SSH connection (`ATCS` with a user
+name) leaves it waiting. It is never saved (`AT&W`), and `ATZ`, `AT&F` and
+a restart drop it; `AT+VTLS=NEXT1` cancels it. This is what a program for
+servers that usually have self-signed certificates (Gemini capsules)
+does before each connection. With checking off the connection is encrypted but, as in
 Zimodem itself, anyone in between can pose as the server: use it only
 for servers you run, on networks you trust.
 

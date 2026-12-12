@@ -1195,8 +1195,12 @@ ZResult ZCommand::doConnectCommand(int vval, uint8_t *vbuf, int vlen, bool isNum
       logPrintfln("Connnecting: %s %d %d",host,port,flagsBitmap);
 #if INCLUDE_VTLS
     uint32_t tlsSeq = vtlsSeqNow();
+    vtlsArmOnce(((flagsBitmap&FLAG_SECURE)==FLAG_SECURE) && (username == 0)); // (AT+VTLS=NEXT0)
 #endif
     WiFiClientNode *c = new WiFiClientNode(host,port,username,password,flagsBitmap);
+#if INCLUDE_VTLS
+    vtlsDisarm();
+#endif
     if(!c->isConnected())
     {
       logPrintln("Connnect: FAIL");
@@ -1903,8 +1907,12 @@ ZResult ZCommand::doDialStreamCommand(unsigned long vval, uint8_t *vbuf, int vle
       port = ((username != 0) && ((flagsBitmap&FLAG_SECURE)==FLAG_SECURE))?22:23;
 #if INCLUDE_VTLS
     uint32_t tlsSeq = vtlsSeqNow();
+    vtlsArmOnce(((flagsBitmap&FLAG_SECURE)==FLAG_SECURE) && (username == 0)); // (AT+VTLS=NEXT0)
 #endif
     WiFiClientNode *c = new WiFiClientNode(host,port,username,password,flagsBitmap | FLAG_DISCONNECT_ON_EXIT);
+#if INCLUDE_VTLS
+    vtlsDisarm();
+#endif
     if(!c->isConnected())
     {
       delete c;

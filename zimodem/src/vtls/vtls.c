@@ -259,6 +259,15 @@ int vt_parse_cmd(const char *s, size_t n, int *arg)
     *arg = s[1] - '0';
     return VT_CMD_SET;
   }
+  if(vt_word(s, n, &i, "next"))
+  {
+    if(i + 1 == n && (s[i] == '0' || s[i] == '1'))
+    {
+      *arg = s[i] - '0';
+      return VT_CMD_NEXT;
+    }
+    return VT_CMD_BAD;
+  }
   if(!vt_word(s, n, &i, "starttls"))
     return VT_CMD_BAD;
   if(i == n)

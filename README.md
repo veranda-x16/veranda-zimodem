@@ -24,7 +24,8 @@ connection of the card (`ATCS`, `ATDS`, https fetches, `AT+VPIC`,
 `AT+VCHIP`) checks the server's certificate chain against Mozilla's roots
 (of 2026-12-03, built in), the name dialled, and the dates (the card's
 clock set by SNTP); Zimodem's TLS encrypted but accepted any certificate.
-`AT+VTLS=0` turns checking off for servers with a private certificate,
+`AT+VTLS=0` turns checking off for servers with a private certificate
+(`AT+VTLS=NEXT0`: for the next `ATCS`/`ATDS` only),
 `AT+VTLS?` reports it, and `AT+VTLS=STARTTLS` secures a plain connection
 in place (SMTP on 587, IMAP on 143).
 
@@ -73,8 +74,8 @@ is 1,121,376 bytes (5,136 more than 1.0's). With VCHIP 1.0 it is 1,136,928
 bytes (15,552 more than 1.1's; the same static RAM); a song's work
 allocates from the heap only while it runs (its file or ZIP entry, at most
 112 KB, and 43 KB to inflate a VGZ). Veranda Zimodem 1.1's app is
-1,192,784 bytes (54,016 more than VCHIP 1.0's: 51,582 of them the roots;
-112 bytes more static RAM); a TLS connection allocates its session from
+1,193,168 bytes (54,400 more than VCHIP 1.0's: 51,582 of them the roots;
+120 bytes more static RAM); a TLS connection allocates its session from
 the heap as before (some 40 KB), and `AT+VPIC`'s and `AT+VCHIP`'s tasks
 have 2 KB more stack each while they run.
 

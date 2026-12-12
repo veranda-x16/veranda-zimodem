@@ -7,6 +7,9 @@
                             then OK
      AT+VTLS=1              check certificates (the default); AT&W saves it
      AT+VTLS=0              do not (servers with a private certificate)
+     AT+VTLS=NEXT0          the next ATCS/ATDS (or AT+VTLS=STARTTLS) alone not
+                            checked, then checking as set again; never saved
+     AT+VTLS=NEXT1          that cancelled
      AT+VTLS=STARTTLS       the current connection, plain until now, made TLS
      AT+VTLS=STARTTLS,<id>  connection <id> made TLS
                             OK, or "TLS ERROR <code> <text>" then ERROR
@@ -46,8 +49,9 @@ static int vtlsLastCode = -1;     // (-1: no TLS connection yet)
 static char vtlsLastHost[64];
 static bool vtlsLastDates = false;
 static bool vtlsLastVerify = true;
+static bool vtlsLastOnce = false;
 
-static void vtlsRecord(int code, const char *host, bool dates, bool verify)
+static void vtlsRecord(int code, const char *host, bool dates, bool verify, bool once = false)
 {
   portENTER_CRITICAL(&vtlsMux);
   vtlsLastCode = code;
@@ -55,6 +59,7 @@ static void vtlsRecord(int code, const char *host, bool dates, bool verify)
   vtlsLastHost[sizeof vtlsLastHost - 1] = 0;
   vtlsLastDates = dates;
   vtlsLastVerify = verify;
+  vtlsLastOnce = once;
   vtlsSeq++;
   portEXIT_CRITICAL(&vtlsMux);
 }
@@ -62,6 +67,28 @@ static void vtlsRecord(int code, const char *host, bool dates, bool verify)
 uint32_t vtlsSeqNow()
 {
   return vtlsSeq;
+}
+
+/*------------------------------------------------------------ AT+VTLS=NEXT0 */
+// the one connection AT+VTLS=NEXT0 lets through unchecked is the one the
+// command's own task makes next (ATCS/ATDS, STARTTLS): a VTlsClient made
+// meanwhile by AT+VPIC's or AT+VCHIP's task is checked as set
+static TaskHandle_t vtlsOnceTask = NULL;
+
+// before an ATCS/ATDS (tls: a TLS one, not SSH) or a STARTTLS: true when
+// AT+VTLS=NEXT0 was given (it is used up now)
+bool vtlsArmOnce(bool tls)
+{
+  if(!tls || !vtlsNextOff)
+    return false;
+  vtlsNextOff = false;
+  vtlsOnceTask = xTaskGetCurrentTaskHandle();
+  return true;
+}
+
+void vtlsDisarm()
+{
+  vtlsOnceTask = NULL;
 }
 
 /*------------------------------------------------------------ the clock */
@@ -120,6 +147,7 @@ void vtlsLoadSettings()
     vt_parse_settings(s.c_str(), s.length(), &v);
   }
   vtlsVerify = (v != 0);
+  vtlsNextOff = false;  // (ATZ, AT&F, a restart: no one-shot left)
 }
 
 bool vtlsSaveSettings()
@@ -146,6 +174,11 @@ static int vtlsRecv(void *io, unsigned char *buf, size_t n)
 VTlsClient::VTlsClient() : WiFiClient()
 {
   _timeout = VTLS_CONNECT_MS;
+  if((vtlsOnceTask != NULL) && (vtlsOnceTask == xTaskGetCurrentTaskHandle()))
+  {
+    once = true;
+    vtlsOnceTask = NULL;
+  }
 }
 
 VTlsClient::~VTlsClient()
@@ -182,13 +215,13 @@ int VTlsClient::plainRecv(unsigned char *buf, size_t n)
 
 int VTlsClient::handshake()
 {
-  bool verify = vtlsVerify;
+  bool verify = vtlsVerify && !once;
   if(tls != NULL)
     vt_free(tls);
   tls = vt_new();
   if(tls == NULL)
   {
-    vtlsRecord(VT_E_MEMORY, name.c_str(), false, verify);
+    vtlsRecord(VT_E_MEMORY, name.c_str(), false, verify, once);
     WiFiClient::stop();
     return VT_E_MEMORY;
   }
@@ -196,7 +229,7 @@ int VTlsClient::handshake()
   int r = vt_setup(tls, name.c_str(), verify ? 1 : 0, vtlsSend, vtlsRecv, this);
   if(r == VT_OK)
     r = vt_handshake(tls, VTLS_HANDSHAKE_MS, now);
-  vtlsRecord(r, name.c_str(), vt_dates_checked(tls) != 0, verify);
+  vtlsRecord(r, name.c_str(), vt_dates_checked(tls) != 0, verify, once);
   if(r != VT_OK)
   {
     debugPrintf("TLS %s: %d %s (mbedtls -0x%04x, flags 0x%08x)\r\n", name.c_str(), r, vt_error_text(r),
@@ -216,7 +249,7 @@ int VTlsClient::connect(const char *host, uint16_t port, int32_t timeout)
   IPAddress ip;
   if((host == NULL) || !WiFi.hostByName(host, ip) || !WiFiClient::connect(ip, port, timeout))
   {
-    vtlsRecord(VT_E_NET, name.c_str(), false, vtlsVerify);
+    vtlsRecord(VT_E_NET, name.c_str(), false, vtlsVerify && !once, once);
     return 0;
   }
   return handshake() == VT_OK ? 1 : 0;
@@ -234,7 +267,7 @@ int VTlsClient::connect(IPAddress ip, uint16_t port, int32_t timeout)
     name = ip.toString();
   if(!WiFiClient::connect(ip, port, timeout))
   {
-    vtlsRecord(VT_E_NET, name.c_str(), false, vtlsVerify);
+    vtlsRecord(VT_E_NET, name.c_str(), false, vtlsVerify && !once, once);
     return 0;
   }
   return handshake() == VT_OK ? 1 : 0;
@@ -256,7 +289,7 @@ int VTlsClient::startTls(WiFiClient *plain, const char *host)
     name = (host != NULL) ? host : "";
   if(!WiFiClient::connected())
   {
-    vtlsRecord(VT_E_CLOSED, name.c_str(), false, vtlsVerify);
+    vtlsRecord(VT_E_CLOSED, name.c_str(), false, vtlsVerify && !once, once);
     return VT_E_CLOSED;
   }
   return handshake();
@@ -368,15 +401,16 @@ ZResult ZCommand::doVtlsCommand(uint8_t *vbuf, int vlen)
     {
       int code;
       char host[sizeof vtlsLastHost];
-      bool dates, verify;
+      bool dates, verify, once;
       portENTER_CRITICAL(&vtlsMux);
       code = vtlsLastCode;
       memcpy(host, vtlsLastHost, sizeof host);
       dates = vtlsLastDates;
       verify = vtlsLastVerify;
+      once = vtlsLastOnce;
       portEXIT_CRITICAL(&vtlsMux);
-      serial.printf("VTLS %s VERIFY=%d CLOCK=%d ROOTS=%d %s STARTTLS", VT_VERSION_S, vtlsVerify ? 1 : 0,
-                    vt_clock_known(vtlsNow()) ? 1 : 0, vt_roots_count, vt_roots_date);
+      serial.printf("VTLS %s VERIFY=%d CLOCK=%d ROOTS=%d %s STARTTLS%s", VT_VERSION_S, vtlsVerify ? 1 : 0,
+                    vt_clock_known(vtlsNow()) ? 1 : 0, vt_roots_count, vt_roots_date, vtlsNextOff ? " NEXT0" : "");
       serial.prints(EOLN);
       if(code < 0)
         serial.prints("LAST 0 - no TLS connection yet");
@@ -384,12 +418,16 @@ ZResult ZCommand::doVtlsCommand(uint8_t *vbuf, int vlen)
       if(code != VT_OK)
         serial.printf("LAST %d %s %s", code, host, vt_error_text(code));
       else
-        serial.printf("LAST 0 %s OK%s", host, !verify ? ", not checked" : (dates ? "" : ", dates not checked"));
+        serial.printf("LAST 0 %s OK%s", host, once ? ", not checked (one connection)"
+                      : (!verify ? ", not checked" : (dates ? "" : ", dates not checked")));
       serial.prints(EOLN);
       return ZOK;
     }
     case VT_CMD_SET:
       vtlsVerify = (arg != 0);
+      return ZOK;
+    case VT_CMD_NEXT:
+      vtlsNextOff = (arg == 0);
       return ZOK;
     case VT_CMD_START:
     {
@@ -400,7 +438,13 @@ ZResult ZCommand::doVtlsCommand(uint8_t *vbuf, int vlen)
         while((c != null) && (c->id != arg))
           c = c->next;
       }
-      int r = (c == null) ? VT_E_STATE : c->startTls();
+      int r = VT_E_STATE;
+      if(c != null)
+      {
+        vtlsArmOnce(true);
+        r = c->startTls();
+        vtlsDisarm();
+      }
       if(r == VT_OK)
         return ZOK;
       if(!suppressResponses && !numericResponses)

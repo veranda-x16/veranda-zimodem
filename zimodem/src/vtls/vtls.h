@@ -94,11 +94,14 @@ int vt_classify(int mbedtls_ret, uint32_t flags);
      "=0", "=1"             VT_CMD_SET, *arg 0 or 1
      "=STARTTLS"            VT_CMD_START, *arg 0 (the current connection)
      "=STARTTLS,<id>"       VT_CMD_START, *arg the connection's id (> 0)
+     "=NEXT0", "=NEXT1"     VT_CMD_NEXT, *arg 0 (the next ATCS/ATDS/STARTTLS
+                            not checked) or 1 (that cancelled)
    anything else: VT_CMD_BAD */
 #define VT_CMD_BAD    (-1)
 #define VT_CMD_QUERY  0
 #define VT_CMD_SET    1
 #define VT_CMD_START  2
+#define VT_CMD_NEXT   3
 int vt_parse_cmd(const char *s, size_t n, int *arg);
 
 /* the saved settings file's text ("tlsverify=0" or "=1", a line):

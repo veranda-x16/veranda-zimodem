@@ -19,6 +19,7 @@
 #define VTLS_CLOCK_WAIT_MS 4000   // the first connection's wait for the clock (SNTP)
 
 static bool vtlsVerify = true;    // AT+VTLS=1 (the default), AT+VTLS=0
+static bool vtlsNextOff = false;  // AT+VTLS=NEXT0: the next ATCS/ATDS/STARTTLS not checked (never saved)
 
 // a TLS connection: the socket is the WiFiClient's own (a plain one until
 // startTls, or made by connect), the TLS on it src/vtls's
@@ -28,6 +29,7 @@ class VTlsClient : public WiFiClient
     vt_conn *tls = NULL;
     String name;              // what the certificate must be for (the name dialled)
     bool nameFixed = false;   // (setTlsName: an FTP data connection, dialled by its IP)
+    bool once = false;        // (AT+VTLS=NEXT0: this one connection not checked)
     int handshake();
   public:
     VTlsClient();
@@ -61,4 +63,6 @@ void vtlsStartClock();
 void vtlsLoadSettings();
 bool vtlsSaveSettings();
 uint32_t vtlsSeqNow();
+bool vtlsArmOnce(bool tls);
+void vtlsDisarm();
 #endif
