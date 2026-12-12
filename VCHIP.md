@@ -43,8 +43,9 @@ only as connections' data: Veranda's vrnet sends `AT +VCHIP"?:0"`):
 The modem answers `CONNECT <id>` (the new connection is current, as after
 `ATC`), or `ERROR` (the numbers are wrong, the Wi-Fi is not connected, or
 another song is being sent: one at a time). The next `urllen` bytes written
-to the connection (`ATT<n>`) are the URL, `http://` or `https://` (Zimodem's
-own TLS, as `ATCS`: certificates not checked). The modem then fetches it and
+to the connection (`ATT<n>`) are the URL, `http://` or `https://` (the
+modem's TLS, as `ATCS`: from Veranda Zimodem 1.1 the certificate is checked,
+`TLS.md`). The modem then fetches it and
 the connection's data is the reply below, made as the X16 reads it; when all
 of it has been read, `NO CARRIER <id>`. `ATH<id>` at any time stops it and
 frees its memory.

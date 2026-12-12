@@ -62,8 +62,9 @@ The modem answers `CONNECT <id>` (the new connection is the current one, as
 after `ATC`), or `ERROR` (the numbers are wrong, the Wi-Fi is not connected,
 or another picture is being made: one at a time). The next `urllen` bytes
 written to the connection (`ATT<n>`, any number of them) are the picture's
-URL, `http://` or `https://` (Zimodem's own TLS, `WiFiClientSecure`, which
-does not check certificates, as `ATCS`). The modem then fetches it, converts
+URL, `http://` or `https://` (the modem's TLS, as `ATCS`: from Veranda
+Zimodem 1.1 the certificate is checked, `TLS.md`; earlier firmware did not
+check it). The modem then fetches it, converts
 it, and the connection's data is the reply; when all of it has been read the
 connection reports `NO CARRIER <id>`. `ATH<id>` at any time stops the work
 and frees its memory. While the modem works, the X16 goes on as usual: an
@@ -252,5 +253,5 @@ One that does not fit is refused with status 7 and the X16 decodes it itself.
 
 The reply goes through an 8 KB ring as it is made, so the first tile rows
 are on their way while the rest are diffused. The work runs in a FreeRTOS
-task of its own (12 KB of stack, on core 0), so the modem's loop goes on
+task of its own (14 KB of stack from Veranda Zimodem 1.1, 12 KB before; on core 0), so the modem's loop goes on
 serving the serial line and the other connections.

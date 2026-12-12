@@ -14,3 +14,18 @@
    src/vpic under the MIT licence (LICENSE.vpic), with miniz 3.0.2's
    inflate (src/vpic/miniz, MIT: Copyright 2013-2014 RAD Game Tools and
    Valve Software, 2010-2014 Rich Geldreich and Tenacious Software LLC).
+
+   Veranda Zimodem 1.1 adds AT+VTLS, TLS with the server's certificate
+   checked, and STARTTLS (zvtls.ino, src/vtls), Copyright 2026 Marcin
+   Spoczynski: zvtls.ino and zvtls.h under the Apache License 2.0;
+   src/vtls/vtls.c and vtls.h, tools/gen_crt_bundle.py and host/vtls_test.c
+   under the MIT licence (LICENSE.vpic). The bundle form of
+   src/vtls/vt_roots.c is ESP-IDF's x509 certificate bundle (Espressif
+   Systems, Apache License 2.0).
+
+   It contains root certificate data from Mozilla's root store
+   (tools/cacert.pem, as extracted by curl's mk-ca-bundle.pl from
+   https://curl.se/ca/cacert.pem, "Certificate data from Mozilla as of:
+   Thu Dec 3 04:12:02 2026 GMT"; the subjects and public keys of those
+   certificates in src/vtls/vt_roots.c), licensed under the Mozilla
+   Public License 2.0: https://mozilla.org/MPL/2.0/
