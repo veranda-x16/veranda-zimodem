@@ -15,6 +15,13 @@ V10     ?= 894a45e
 VCSRC   := vchip.c ../zimodem/src/vchip/vchip.c $(L)/miniz/miniz_tinfl.c
 VCHDR   := ../zimodem/src/vchip/vchip.h ../zimodem/src/vchip/vchip_modem.h
 
+# (Veranda Zimodem 1.1) the firmware's TLS (zimodem/src/vtls) with the PC's
+# mbedtls 3 (Arch: mbedtls3; elsewhere MBEDTLS_INC/MBEDTLS_LIB)
+MBEDTLS_INC ?= /usr/include/mbedtls3
+MBEDTLS_LIB ?= /usr/lib/mbedtls3
+VTSRC   := vtls_test.c ../zimodem/src/vtls/vtls.c ../zimodem/src/vtls/vt_roots.c
+VTFLAGS := -std=c99 -O2 -Wall -Wextra -DMBEDTLS_ALLOW_PRIVATE_ACCESS -I$(MBEDTLS_INC)
+
 all: $(OUT)/vpic $(OUT)/vchip
 
 # (VCHIP) the chip music conversion on a PC: Veranda's gate radio's stand-in and the tests
@@ -35,10 +42,17 @@ test: $(OUT)/vpic $(OUT)/vpic10 $(OUT)/vchip
 	VPIC10=$(OUT)/vpic10 python3 -I -B test_vpic.py $(OUT)/vpic
 	python3 -I -B test_vchip.py $(OUT)/vchip
 
+$(OUT)/vtls_test: $(VTSRC) ../zimodem/src/vtls/vtls.h
+	$(CC) $(VTFLAGS) -o $@ $(VTSRC) -L$(MBEDTLS_LIB) -Wl,-rpath,$(MBEDTLS_LIB) -lmbedtls -lmbedx509 -lmbedcrypto
+
+# the offline part (and, with VTLS_NET=1, real servers: see test_vtls.py)
+test-vtls: $(OUT)/vtls_test
+	python3 -I -B test_vtls.py $(OUT)/vtls_test
+
 test-vchip: $(OUT)/vchip
 	python3 -I -B test_vchip.py $(OUT)/vchip
 
 clean:
-	rm -rf $(OUT)/vpic $(OUT)/vchip $(OUT)/vpic10 $(OUT)/v10src
+	rm -rf $(OUT)/vpic $(OUT)/vchip $(OUT)/vpic10 $(OUT)/v10src $(OUT)/vtls_test
 
-.PHONY: all test test-vchip clean
+.PHONY: all test test-vchip test-vtls clean
