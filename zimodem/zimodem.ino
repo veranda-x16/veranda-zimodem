@@ -40,6 +40,9 @@ const char compile_date[] = __DATE__ " " __TIME__;
 #ifndef INCLUDE_VCHIP
 # define INCLUDE_VCHIP true // Veranda: AT+VCHIP, chip music for the Commander X16 (zvchip.ino, VCHIP.md)
 #endif
+#ifndef INCLUDE_VTLS
+# define INCLUDE_VTLS true // Veranda 1.1: TLS with certificates checked, STARTTLS, AT+VTLS (zvtls.ino, TLS.md)
+#endif
 
 // Figure out whether we are building for ESP8266 or ESP32
 #if defined(ARDUINO_ESP32_DEV) || defined(ARDUINO_ARCH_ESP32)
@@ -61,6 +64,7 @@ const char compile_date[] = __DATE__ " " __TIME__;
 #else
 # define ZIMODEM_ESP8266
 # undef INCLUDE_SSH
+# undef INCLUDE_VTLS
 # undef INCLUDE_SD_SHELL
 # undef INCLUDE_CBMMODEM
 #endif
@@ -213,6 +217,9 @@ class ZMode
 #include "filelog.h"
 #include "serout.h"
 #include "connSettings.h"
+#if INCLUDE_VTLS
+#  include "zvtls.h"
+#endif
 #include "wificlientnode.h"
 #include "stringstream.h"
 #include "phonebook.h"
@@ -632,6 +639,9 @@ void setup()
   HWSerial.setRxBufferSize(RX_BUFFER_SIZE);
   commandMode.loadConfig();
   PhoneBookEntry::loadPhonebook();
+#if INCLUDE_VTLS
+  vtlsStartClock(); // (UTC for the certificates' dates, by SNTP once the Wi-Fi is up)
+#endif
   dcdStatus = dcdInactive;
   s_pinWrite(pinDCD,dcdStatus);
   flushSerial();

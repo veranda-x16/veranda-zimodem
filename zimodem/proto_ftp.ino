@@ -351,6 +351,10 @@ static WiFiClient *doFTPPassive(WiFiClient *cc, bool doSSL)
     return 0;
   }
   WiFiClient *c = createWiFiClient(doSSL);
+#if INCLUDE_VTLS
+  if(doSSL) // (Veranda: the data connection's certificate is the server's, not its IP's)
+    ((VTlsClient *)c)->setTlsName(((VTlsClient *)cc)->tlsName());
+#endif
   if(!c->connect(ipbuf, dataPort))
   {
     doFTPQuit(&c);

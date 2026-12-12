@@ -28,7 +28,7 @@
 #if INCLUDE_VPIC
 
 #define VPIC_RING 8192
-#define VPIC_STACK 12288
+#define VPIC_STACK 14336    // (1.1: 12288, and 2 KB for the certificate check)
 #define VPIC_IDLE_MS 20000      // a server sending nothing this long: VP_E_TIMEOUT
 
 static volatile bool vpicBusy = false;

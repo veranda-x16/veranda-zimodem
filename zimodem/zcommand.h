@@ -206,6 +206,10 @@ class ZCommand : public ZMode
 #if INCLUDE_VPIC
     ZResult doVpicCommand(uint8_t *vbuf, int vlen);
 #endif
+#if INCLUDE_VTLS
+    ZResult doVtlsCommand(uint8_t *vbuf, int vlen);
+    void vtlsReportFailure(uint32_t seq);
+#endif
 #if INCLUDE_OTH_UPDATES
     ZResult doUpdateFirmware(int vval, uint8_t *vbuf, int vlen, bool isNumber);
 #endif

@@ -281,6 +281,9 @@ ZResult ZCommand::doResetCommand(bool resetOpMode)
   if(!resetOpMode)
     argv[CFG_ALTOPMODE] = String(oldMode);
    setOptionsFromSavedConfig(argv);
+#if INCLUDE_VTLS
+  vtlsLoadSettings(); // (Veranda: AT+VTLS's saved setting, else checking on)
+#endif
   memset(nbuf,0,MAX_COMMAND_SIZE);
   busyMode=false;
   return ZOK;
@@ -1190,11 +1193,17 @@ ZResult ZCommand::doConnectCommand(int vval, uint8_t *vbuf, int vlen, bool isNum
       logPrintfln("Connnecting: %s@%s:%d %d",username,host,port,flagsBitmap);
     else
       logPrintfln("Connnecting: %s %d %d",host,port,flagsBitmap);
+#if INCLUDE_VTLS
+    uint32_t tlsSeq = vtlsSeqNow();
+#endif
     WiFiClientNode *c = new WiFiClientNode(host,port,username,password,flagsBitmap);
     if(!c->isConnected())
     {
       logPrintln("Connnect: FAIL");
       delete c;
+#if INCLUDE_VTLS
+      vtlsReportFailure(tlsSeq); // (Veranda: why a TLS connection failed)
+#endif
       return ZNOANSWER;
     }
     else
@@ -1892,10 +1901,16 @@ ZResult ZCommand::doDialStreamCommand(unsigned long vval, uint8_t *vbuf, int vle
     parseHostInfo(vbuf, &host, &port, &username, &password);
     if(port < 0)
       port = ((username != 0) && ((flagsBitmap&FLAG_SECURE)==FLAG_SECURE))?22:23;
+#if INCLUDE_VTLS
+    uint32_t tlsSeq = vtlsSeqNow();
+#endif
     WiFiClientNode *c = new WiFiClientNode(host,port,username,password,flagsBitmap | FLAG_DISCONNECT_ON_EXIT);
     if(!c->isConnected())
     {
       delete c;
+#if INCLUDE_VTLS
+      vtlsReportFailure(tlsSeq); // (Veranda: why a TLS connection failed)
+#endif
       return ZNOANSWER;
     }
     else
@@ -2951,6 +2966,13 @@ ZResult ZCommand::doSerialCommand()
           break;
         }
 #endif
+#if INCLUDE_VTLS
+        if((vlen>=4)&&(lc(vbuf[0])=='v')&&(lc(vbuf[1])=='t')&&(lc(vbuf[2])=='l')&&(lc(vbuf[3])=='s'))
+        {
+          result = doVtlsCommand(vbuf+4,vlen-4); // (zvtls.ino)
+          break;
+        }
+#endif
         for(int i=0;vbuf[i]!=0;i++)
           vbuf[i]=lc(vbuf[i]);
         if(strcmp((const char *)vbuf,"config")==0)
@@ -3144,6 +3166,11 @@ ZResult ZCommand::doSerialCommand()
         case 'w':
           if(!reSaveConfig(3))
             result = ZERROR;
+#if INCLUDE_VTLS
+          else
+          if(!vtlsSaveSettings()) // (Veranda: AT+VTLS's setting, in a file of its own)
+            result = ZERROR;
+#endif
           break;
         case 'f':
           if(vval == 86)
@@ -3160,6 +3187,9 @@ ZResult ZCommand::doSerialCommand()
             SPIFFS.remove(CONFIG_FILE_OLD);
             SPIFFS.remove("/zphonebook.txt");
             SPIFFS.remove("/zlisteners.txt");
+#if INCLUDE_VTLS
+            SPIFFS.remove(VTLS_SETTINGS_FILE);
+#endif
             PhoneBookEntry::clearPhonebook();
             if(WiFi.status() == WL_CONNECTED)
               WiFi.disconnect();

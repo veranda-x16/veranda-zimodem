@@ -28,9 +28,14 @@ static WiFiClient *createWiFiClient(bool SSL)
 #ifdef ZIMODEM_ESP32
   if(SSL)
   {
+#  if INCLUDE_VTLS
+    // Veranda: the server's certificate checked (zvtls.ino, TLS.md; AT+VTLS=0: not)
+    return new VTlsClient();
+#  else
     WiFiClientSecure *c = new WiFiClientSecure();
     c->setInsecure();
     return c;
+#  endif
   }
   else
 #else
@@ -87,6 +92,9 @@ class WiFiClientNode : public Stream
     WiFiClientNode(WiFiClient newClient, int flagsBitmap, int ringDelay);
     WiFiClientNode(WiFiClient *localClient, const char *name, int flagsBitmap); // (a connection made inside the modem: AT+VPIC)
     ~WiFiClientNode();
+#if INCLUDE_VTLS
+    int startTls(); // Veranda: AT+VTLS=STARTTLS (zvtls.ino)
+#endif
     bool isConnected();
 
     FlowControlType getFlowControl();

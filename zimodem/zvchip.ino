@@ -28,7 +28,7 @@
 #if INCLUDE_VCHIP
 
 #define VCHIP_RING 4096
-#define VCHIP_STACK 14336
+#define VCHIP_STACK 16384   // (1.1: 14336, and 2 KB for the certificate check)
 #define VCHIP_IDLE_MS 20000     // a server sending nothing this long: VC_E_TIMEOUT
 #define VCHIP_CACHE_MINFILE 32768  // a file's room less than this with the ZIP cache held: the cache let go
 
