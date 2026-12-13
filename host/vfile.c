@@ -19,6 +19,7 @@
                                     in the mode, the X16's bytes are dropped
        --nowifi                     AT+VFILE= answers ERROR (no network)
        --nofirmware                 AT+VFILE... answers ERROR (stock Zimodem)
+       --late <n>                   every n-th answer to the X16 70 ms late
        --noise <n>                  every n-th frame byte from the X16 is
                                     damaged (the CRC and the resending)
        --once                       exit when the first session is over (and 3 s
@@ -113,15 +114,22 @@ static int unit(void)
   check("spaces inside kept", vf_cardpath("/Music and Video/My song.zsm", out, sizeof out, 0) == 0 && strcmp(out, "/Music and Video/My song.zsm") == 0);
   check("a name of 63 bytes", vf_cardpath("/123456789012345678901234567890123456789012345678901234567890123", out, sizeof out, 0) == 0);
   check("a name of 64 bytes refused", vf_cardpath("/1234567890123456789012345678901234567890123456789012345678901234", out, sizeof out, 0) == VF_ETOOLONG);
-  check("e-acute as ISO-8859-15", vf_cardpath("/caf\xc3\xa9", out, sizeof out, 0) == 0 && strcmp(out, "/caf\xe9") == 0);
-  check("the euro as ISO-8859-15 A4", vf_cardpath("/\xe2\x82\xac", out, sizeof out, 0) == 0 && (uint8_t)out[1] == 0xA4);
-  check("Latin-1's currency sign refused", vf_cardpath("/\xc2\xa4", out, sizeof out, 0) == VF_EBADPATH);
-  check("a Polish letter refused (not in ISO-8859-15)", vf_cardpath("/\xc5\x82\xc3\xb3" "d\xc5\xba", out, sizeof out, 0) == VF_EBADPATH);
+  check("e-acute as ISO-8859-16 E9", vf_cardpath("/caf\xc3\xa9", out, sizeof out, 0) == 0 && strcmp(out, "/caf\xe9") == 0);
+  check("the euro as ISO-8859-16 A4", vf_cardpath("/\xe2\x82\xac", out, sizeof out, 0) == 0 && (uint8_t)out[1] == 0xA4);
+  check("Latin-1's currency sign refused (not in ISO-8859-16)", vf_cardpath("/\xc2\xa4", out, sizeof out, 0) == VF_EBADPATH);
+  check("Polish: l-stroke o-acute d z-acute as B3 F3 64 AE", vf_cardpath("/\xc5\x82\xc3\xb3" "d\xc5\xba", out, sizeof out, 0) == 0
+        && strcmp(out, "/\xb3\xf3" "d\xae") == 0);
+  check("Polish capitals: Z-dot L-stroke A-ogonek S-acute as AF A3 A1 D7", vf_cardpath("/\xc5\xbb\xc5\x81\xc4\x84\xc5\x9a", out, sizeof out, 0) == 0
+        && strcmp(out, "/\xaf\xa3\xa1\xd7") == 0);
+  check("a letter outside ISO-8859-16 refused (r-caron)", vf_cardpath("/\xc5\x99", out, sizeof out, 0) == VF_EBADPATH);
+  check("a no-break space refused (GEOS's padding)", vf_cardpath("/a\xc2\xa0" "b", out, sizeof out, 0) == VF_EBADPATH);
   check("bad UTF-8 refused", vf_cardpath("/\xc3", out, sizeof out, 0) == VF_EBADPATH);
   check("an overlong UTF-8 '/' refused", vf_cardpath("/a\xc0\xaf" "b", out, sizeof out, 0) == VF_EBADPATH);
   check("a C1 control refused", vf_cardpath("/\xc2\x85", out, sizeof out, 0) == VF_EBADPATH);
   vf_utf8("caf\xe9 \xa4", out, sizeof out);
   check("back to UTF-8", strcmp(out, "caf\xc3\xa9 \xe2\x82\xac") == 0);
+  vf_utf8("Za\xbf\xf3\xb3\xe5", out, sizeof out);
+  check("Veranda's bytes for Zazolc (Polish letters) back to UTF-8", strcmp(out, "Za\xc5\xbc\xc3\xb3\xc5\x82\xc4\x87") == 0);
   {
     char a[300];
     int k = sprintf(a, "/");
@@ -193,7 +201,7 @@ static int unit(void)
 static FILE *logf;
 static int ser = -1, httpl = -1;
 static int cls[VF_CLIENTS * 2];
-static long noise, noisecount;
+static long noise, noisecount, late, latecount;
 static uint32_t failabove;
 
 static void lg(const char *fmt, ...)
@@ -232,6 +240,8 @@ static void writeall(int fd, const uint8_t *b, size_t n)
 static void h_ser(void *ctx, const uint8_t *b, size_t n)
 {
   (void)ctx;
+  if(late && ++latecount % late == 0)
+    usleep(70000);      /* (--late: this answer 70 ms late, as a busy ESP32's) */
   if(ser >= 0)
     writeall(ser, b, n);
 }
@@ -360,6 +370,7 @@ static int card(int argc, char **argv)
     else if(!strcmp(a, "--maxbaud")) { maxbaud = (uint32_t)atol(v); i++; }
     else if(!strcmp(a, "--failabove")) { failabove = (uint32_t)atol(v); i++; }
     else if(!strcmp(a, "--noise")) { noise = atol(v); i++; }
+    else if(!strcmp(a, "--late")) { late = atol(v); i++; }
     else if(!strcmp(a, "--nowifi")) nowifi = 1;
     else if(!strcmp(a, "--nofirmware")) nofw = 1;
     else if(!strcmp(a, "--once")) once = 1;

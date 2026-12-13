@@ -130,7 +130,7 @@ uint32_t vf_crc32(uint32_t crc, const uint8_t *p, size_t n);   /* crc: 0 to begi
 /* a frame into out (VF_OVERHEAD + n bytes): its length */
 size_t vf_frame(uint8_t *out, uint8_t type, uint8_t seq, const uint8_t *p, size_t n);
 /* a path from the web (UTF-8, '%' already decoded) as the card's bytes
-   (ISO-8859-15, CMDR-DOS's for long names): "/" then names joined by "/";
+   (ISO-8859-16, Veranda's set, which CMDR-DOS keeps as they are): "/" then names joined by "/";
    0 ok, else VF_EBADPATH or VF_ETOOLONG. root: "/" alone allowed */
 int vf_cardpath(const char *utf8, char *out, size_t outn, int root);
 /* one name (no '/'): the same rules; 0 ok */

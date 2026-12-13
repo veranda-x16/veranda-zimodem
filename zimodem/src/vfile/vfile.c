@@ -73,39 +73,43 @@ size_t vf_frame(uint8_t *out, uint8_t type, uint8_t seq, const uint8_t *p, size_
 }
 
 /*------------------------------------------------------------ names */
-/* a Unicode code point in ISO-8859-15, or -1 */
-static int to8859_15(uint32_t u)
+/* The card's names are Veranda's character set, ISO-8859-16 (geos
+   DECISIONS V140: Veranda's Save boxes type Polish into names as these
+   bytes). CMDR-DOS keeps a long name's bytes on the card as UCS-2 through
+   its own ISO-8859-15 table, and gives the same bytes back; so the bytes
+   are what Veranda shows, and this is the table that turns them into the
+   letters a Veranda user typed. $80-$9F are not characters (refused); $A0
+   (no-break space) is GEOS's name padding (refused too). */
+static const uint16_t vf_l10[96] =
 {
-  switch(u)
-  {
-    case 0x20AC: return 0xA4;
-    case 0x0160: return 0xA6;
-    case 0x0161: return 0xA8;
-    case 0x017D: return 0xB4;
-    case 0x017E: return 0xB8;
-    case 0x0152: return 0xBC;
-    case 0x0153: return 0xBD;
-    case 0x0178: return 0xBE;
-    case 0xA4: case 0xA6: case 0xA8: case 0xB4: case 0xB8: case 0xBC: case 0xBD: case 0xBE:
-      return -1;        /* (Latin-1's, replaced in ISO-8859-15) */
-  }
-  return u < 0x100 ? (int)u : -1;
+  0x00A0, 0x0104, 0x0105, 0x0141, 0x20AC, 0x201E, 0x0160, 0x00A7,
+  0x0161, 0x00A9, 0x0218, 0x00AB, 0x0179, 0x00AD, 0x017A, 0x017B,
+  0x00B0, 0x00B1, 0x010C, 0x0142, 0x017D, 0x201D, 0x00B6, 0x00B7,
+  0x017E, 0x010D, 0x0219, 0x00BB, 0x0152, 0x0153, 0x0178, 0x017C,
+  0x00C0, 0x00C1, 0x00C2, 0x0102, 0x00C4, 0x0106, 0x00C6, 0x00C7,
+  0x00C8, 0x00C9, 0x00CA, 0x00CB, 0x00CC, 0x00CD, 0x00CE, 0x00CF,
+  0x0110, 0x0143, 0x00D2, 0x00D3, 0x00D4, 0x0150, 0x00D6, 0x015A,
+  0x0170, 0x00D9, 0x00DA, 0x00DB, 0x00DC, 0x0118, 0x021A, 0x00DF,
+  0x00E0, 0x00E1, 0x00E2, 0x0103, 0x00E4, 0x0107, 0x00E6, 0x00E7,
+  0x00E8, 0x00E9, 0x00EA, 0x00EB, 0x00EC, 0x00ED, 0x00EE, 0x00EF,
+  0x0111, 0x0144, 0x00F2, 0x00F3, 0x00F4, 0x0151, 0x00F6, 0x015B,
+  0x0171, 0x00F9, 0x00FA, 0x00FB, 0x00FC, 0x0119, 0x021B, 0x00FF,
+};
+
+/* a Unicode code point in ISO-8859-16, or -1 */
+static int toset(uint32_t u)
+{
+  if(u < 0x80)
+    return (int)u;
+  for(int i = 1; i < 96; i++)
+    if(vf_l10[i] == u)
+      return 0xA0 + i;
+  return -1;
 }
 
-static uint32_t from8859_15(uint8_t c)
+static uint32_t fromset(uint8_t c)
 {
-  switch(c)
-  {
-    case 0xA4: return 0x20AC;
-    case 0xA6: return 0x0160;
-    case 0xA8: return 0x0161;
-    case 0xB4: return 0x017D;
-    case 0xB8: return 0x017E;
-    case 0xBC: return 0x0152;
-    case 0xBD: return 0x0153;
-    case 0xBE: return 0x0178;
-  }
-  return c;
+  return c >= 0xA0 ? vf_l10[c - 0xA0] : c;
 }
 
 /* the next code point of a UTF-8 string, or -1 (not UTF-8) */
@@ -179,7 +183,7 @@ int vf_cardname(const char *utf8, char *out, size_t outn)
   while(*s)
   {
     long u = utf8next(&s);
-    int c = u < 0 ? -1 : to8859_15((uint32_t)u);
+    int c = u < 0 ? -1 : toset((uint32_t)u);
     if(c <= 0)
       return VF_EBADPATH;
     if(n + 1 >= outn)
@@ -238,7 +242,7 @@ void vf_utf8(const char *card, char *out, size_t outn)
   size_t n = 0;
   for(const uint8_t *p = (const uint8_t *)card; *p; p++)
   {
-    uint32_t u = from8859_15(*p);
+    uint32_t u = fromset(*p);
     if(u < 0x80)
     {
       if(n + 2 > outn)

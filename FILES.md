@@ -48,8 +48,10 @@ for the next `V`.
 
 **The X16 begins every exchange, and the card answers each frame with one
 frame.** The card never sends on its own, so the X16 reads the line only
-while it waits for an answer, with interrupts off, and a fast rate does
-not overrun its UART while it is busy elsewhere. The X16 numbers its
+while it waits for an answer, with interrupts off (in slices of some
+25 ms, letting them in between), and a fast rate does not overrun its
+UART while it is busy elsewhere. Answer at once: an answer that comes
+more than 25 ms late may be lost and asked for again. The X16 numbers its
 frames (seq); an answer carries the seq of the frame it answers. If an
 answer does not come, the X16 sends the same frame again with the same
 seq; the card, seeing the same seq and type again, sends its last answer
@@ -136,10 +138,16 @@ turn (60 s at most).
 | `GET /api/sum?path=...` | | `{"ok":true,"size":...,"crc":"..."}`, read on the card |
 
 An error is `{"ok":false,"error":"..."}` with the HTTP code above. Paths
-are UTF-8; the card's names are ISO-8859-15 (CMDR-DOS's long names), so a
-name with a letter outside it (Polish ł, for example), `"*,:<=>?\|`, a
-control character, a leading `$`, `@`, `#` or space, a trailing space or
-dot, more than 63 bytes in a name or 200 in a path is refused (400).
+are UTF-8; the card's names are Veranda's character set, ISO-8859-16
+(Polish, Romanian and Western European letters), the bytes Veranda's own
+programs give a name. CMDR-DOS stores a long name's bytes on the card as
+UCS-2 through its own ISO-8859-15 table and gives the same bytes back,
+so the X16 and the page agree on every name (a PC reading the card
+itself sees `z³y.txt` for Veranda's `zły.txt`; through `AT+VFILE` it is
+`zły.txt`). A name with a letter outside the set (Czech ř, for example),
+a no-break space, `"*,:<=>?\|`, a control character, a leading `$`, `@`,
+`#` or space, a trailing space or dot, more than 63 bytes in a name or
+200 in a path is refused (400).
 
 ## The X16's side
 

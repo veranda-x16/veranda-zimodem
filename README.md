@@ -92,7 +92,7 @@ allocates from the heap only while it runs (its file or ZIP entry, at most
 120 bytes more static RAM); a TLS connection allocates its session from
 the heap as before (some 40 KB), and `AT+VPIC`'s and `AT+VCHIP`'s tasks
 have 2 KB more stack each while they run. Veranda Zimodem 1.2's app is
-1,215,056 bytes (21,888 more than 1.1's, 7 KB of them the page; its static
+1,215,040 bytes (21,872 more than 1.1's, 7 KB of them the page; its static
 RAM 57,216 bytes); `AT+VFILE`'s mode allocates its state (some 14 KB) from the
 heap only while it lasts, and asks for 24 KB more free before it starts.
 

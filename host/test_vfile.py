@@ -4,7 +4,7 @@ sockets) and host/vfilex16.py (the X16's side, a folder for its card).
 
     python3 test_vfile.py ./vfile
 
-1. vfile unit: CRC-32, frames, names (ISO-8859-15, the refused ones),
+1. vfile unit: CRC-32, frames, names (ISO-8859-16, Veranda's set; the refused ones),
    the long listing's lines, the session (hello, a frame sent again, a
    damaged frame, resynchronising, the X16 silent)
 2. the stand-in with the X16's side: the web page and the API by HTTP:
@@ -169,11 +169,16 @@ def session(tmp):
     st, j = r.j('PUT', '/api/put?path=/DOCUMENTS/Letter.txt&replace=0', b'new')
     check('put over a file with replace=0: 409', st == 409, j)
     st, j = r.j('POST', '/api/put?path=/DOCUMENTS/caf%C3%A9%20%E2%82%AC.txt', 'é€'.encode())
-    check('a name in ISO-8859-15 on the card', st == 200 and os.path.exists(os.path.join(r.card, 'DOCUMENTS', 'café €.txt')), j)
+    check('a name in ISO-8859-16 on the card', st == 200 and os.path.exists(os.path.join(r.card, 'DOCUMENTS', 'café €.txt')), j)
     st, j = r.j('GET', '/api/ls?path=/DOCUMENTS')
     check('and back as UTF-8 in the listing', 'café €.txt' in [e['name'] for e in j['entries']], j)
-    st, j = r.j('PUT', '/api/put?path=/DOCUMENTS/%C5%82%C3%B3d%C5%BA.txt', b'x')
-    check('a name outside ISO-8859-15: 400', st == 400, j)
+    st, j = r.j('PUT', '/api/put?path=/DOCUMENTS/%C5%81%C3%B3d%C5%BA%20%C5%BC%C3%B3%C5%82w.txt', b'x')
+    check('a Polish name (Łódź żółw.txt) on the card in Veranda\'s bytes (as CMDR-DOS keeps them)', st == 200
+          and os.path.exists(os.path.join(r.card, 'DOCUMENTS', 'Łódź żółw.txt'.encode('iso8859_16').decode('iso8859_15'))), j)
+    st, j = r.j('GET', '/api/ls?path=/DOCUMENTS')
+    check('and back as UTF-8 in the listing', 'Łódź żółw.txt' in [e['name'] for e in j['entries']], j)
+    st, j = r.j('PUT', '/api/put?path=/DOCUMENTS/%C5%99.txt', b'x')
+    check('a name outside ISO-8859-16 (ř): 400', st == 400, j)
     for p in ('/A:B', '/A/../B', '/DOCUMENTS/x*y', 'relative', '/$DIR', '/a,p'):
         st, j = r.j('PUT', '/api/put?path=' + q(p), b'x')
         check('bad path %r: 400' % p, st == 400 and not j['ok'], (st, j))

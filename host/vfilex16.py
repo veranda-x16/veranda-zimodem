@@ -108,7 +108,9 @@ class Link:
 
 
 class Card:
-    """the SD card: a folder; names are the card's bytes (ISO-8859-15)"""
+    """the SD card: a folder; names are the card's bytes, kept as CMDR-DOS keeps them: each byte
+    the UCS-2 character ISO-8859-15 gives it (so a Veranda name's ISO-8859-16
+    bytes, Polish letters, look like "z\xb3y" in the folder, as on a real card)"""
 
     def __init__(self, root):
         self.root = root
