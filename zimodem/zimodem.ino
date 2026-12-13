@@ -40,6 +40,9 @@ const char compile_date[] = __DATE__ " " __TIME__;
 #ifndef INCLUDE_VCHIP
 # define INCLUDE_VCHIP true // Veranda: AT+VCHIP, chip music for the Commander X16 (zvchip.ino, VCHIP.md)
 #endif
+#ifndef INCLUDE_VMP3
+# define INCLUDE_VMP3 true // Veranda: AT+VMP3, internet radio for the Commander X16 (zvmp3.ino, MP3.md)
+#endif
 #ifndef INCLUDE_VTLS
 # define INCLUDE_VTLS true // Veranda 1.1: TLS with certificates checked, STARTTLS, AT+VTLS (zvtls.ino, TLS.md)
 #endif
@@ -235,6 +238,9 @@ class ZMode
 #endif
 #if INCLUDE_VCHIP
 #  include "zvchip.h"
+#endif
+#if INCLUDE_VMP3
+#  include "zvmp3.h"
 #endif
 
 #if INCLUDE_SD_SHELL

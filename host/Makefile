@@ -22,7 +22,17 @@ MBEDTLS_LIB ?= /usr/lib/mbedtls3
 VTSRC   := vtls_test.c ../zimodem/src/vtls/vtls.c ../zimodem/src/vtls/vt_roots.c
 VTFLAGS := -std=c99 -O2 -Wall -Wextra -DMBEDTLS_ALLOW_PRIVATE_ACCESS -I$(MBEDTLS_INC)
 
-all: $(OUT)/vpic $(OUT)/vchip
+# (VMP3) internet radio on a PC: the decoder (minimp3), the resampler, the IMA ADPCM, the session
+VMSRC   := vmp3.c ../zimodem/src/vmp3/vmp3.c ../zimodem/src/vmp3/vm_mp3.c ../zimodem/src/vmp3/vm_proto.c
+VMHDR   := ../zimodem/src/vmp3/vmp3.h ../zimodem/src/vmp3/vmp3_modem.h ../zimodem/src/vmp3/minimp3/minimp3.h
+
+all: $(OUT)/vpic $(OUT)/vchip $(OUT)/vmp3
+
+$(OUT)/vmp3: $(VMSRC) $(VMHDR)
+	$(CC) $(CFLAGS) -o $@ $(VMSRC) -lm
+
+test-vmp3: $(OUT)/vmp3
+	python3 -I -B test_vmp3.py $(OUT)/vmp3
 
 # (VCHIP) the chip music conversion on a PC: Veranda's gate radio's stand-in and the tests
 $(OUT)/vchip: $(VCSRC) $(VCHDR)
@@ -38,9 +48,10 @@ $(OUT)/vpic10:
 	git -C .. archive $(V10) host/vpic.c zimodem/src/vpic | tar -x -C $(OUT)/v10src
 	cd $(OUT)/v10src/host && $(CC) $(CFLAGS) -o $(abspath $(OUT))/vpic10 $(SRC)
 
-test: $(OUT)/vpic $(OUT)/vpic10 $(OUT)/vchip
+test: $(OUT)/vpic $(OUT)/vpic10 $(OUT)/vchip $(OUT)/vmp3
 	VPIC10=$(OUT)/vpic10 python3 -I -B test_vpic.py $(OUT)/vpic
 	python3 -I -B test_vchip.py $(OUT)/vchip
+	python3 -I -B test_vmp3.py $(OUT)/vmp3
 
 $(OUT)/vtls_test: $(VTSRC) ../zimodem/src/vtls/vtls.h
 	$(CC) $(VTFLAGS) -o $@ $(VTSRC) -L$(MBEDTLS_LIB) -Wl,-rpath,$(MBEDTLS_LIB) -lmbedtls -lmbedx509 -lmbedcrypto
@@ -53,6 +64,6 @@ test-vchip: $(OUT)/vchip
 	python3 -I -B test_vchip.py $(OUT)/vchip
 
 clean:
-	rm -rf $(OUT)/vpic $(OUT)/vchip $(OUT)/vpic10 $(OUT)/v10src $(OUT)/vtls_test
+	rm -rf $(OUT)/vpic $(OUT)/vchip $(OUT)/vmp3 $(OUT)/vpic10 $(OUT)/v10src $(OUT)/vtls_test
 
-.PHONY: all test test-vchip test-vtls clean
+.PHONY: all test test-vchip test-vtls test-vmp3 clean
