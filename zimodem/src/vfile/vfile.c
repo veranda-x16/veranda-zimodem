@@ -1144,6 +1144,45 @@ static int pinok(vf_state *s, vf_client *c, uint32_t now)
   return 0;
 }
 
+/* a peer the card answers: the local network's addresses only (RFC 1918,
+   link-local, loopback; IPv6 link-local and unique local), not one that a
+   router's port forwarding brings in from the internet */
+int vf_local(const char *ip)
+{
+  unsigned v[4] = { 0, 0, 0, 0 };
+  int k = 0, digits = 0;
+  const char *p = ip;
+  for(;; p++)
+  {
+    if(*p >= '0' && *p <= '9' && digits < 3)
+    {
+      v[k] = v[k] * 10 + (unsigned)(*p - '0');
+      digits++;
+    }
+    else
+    if(*p == '.' && digits && k < 3)
+    {
+      k++;
+      digits = 0;
+    }
+    else
+      break;
+  }
+  if(*p == 0 && k == 3 && digits && v[0] < 256 && v[1] < 256 && v[2] < 256 && v[3] < 256)
+  {
+    unsigned a = v[0], b = v[1];
+    return a == 10 || a == 127 || (a == 172 && b >= 16 && b < 32) || (a == 192 && b == 168) || (a == 169 && b == 254);
+  }
+  if(strncasecmp(ip, "::ffff:", 7) == 0)
+    return vf_local(ip + 7);
+  if(strcmp(ip, "::1") == 0)
+    return 1;
+  if(strncasecmp(ip, "fe8", 3) == 0 || strncasecmp(ip, "fe9", 3) == 0 || strncasecmp(ip, "fea", 3) == 0
+     || strncasecmp(ip, "feb", 3) == 0 || strncasecmp(ip, "fc", 2) == 0 || strncasecmp(ip, "fd", 2) == 0)
+    return 1;
+  return 0;
+}
+
 /* the request's head is in: answer it here, or wait for the X16 */
 static void request(vf_state *s, vf_client *c, uint32_t now)
 {
@@ -1292,6 +1331,16 @@ int vf_poll(vf_state *s, uint32_t now)
     c->h = h;
     c->state = CL_HEAD;
     c->t = now;
+    if(s->io.cl_peer)
+    {
+      char who[48] = "";
+      s->io.cl_peer(s->io.ctx, h, who, sizeof who);
+      if(!vf_local(who))
+      {
+        event(s, "Refused %s: not on this network", who);
+        answer(s, c, 403, "{\"ok\":false,\"error\":\"only a computer on the X16's own network\"}");
+      }
+    }
   }
   /* heads */
   for(int i = 0; i < VF_CLIENTS; i++)

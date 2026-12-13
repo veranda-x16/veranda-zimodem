@@ -154,6 +154,9 @@ typedef struct vf_entry
 /* 1 an entry, 0 not one (., .., the footer) */
 int vf_dosline(const char *text, unsigned blocks, vf_entry *e);
 
+/* 1 a peer on the local network (private, link-local, loopback), 0 not */
+int vf_local(const char *ip);
+
 const char *vf_errtext(int status);
 int vf_httpstatus(int status);
 #ifdef __cplusplus

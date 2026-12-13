@@ -29,11 +29,22 @@ clock set by SNTP); Zimodem's TLS encrypted but accepted any certificate.
 `AT+VTLS?` reports it, and `AT+VTLS=STARTTLS` secures a plain connection
 in place (SMTP on 587, IMAP on 143).
 
+Veranda Zimodem 1.2 (VFILE 1.0) adds `AT+VFILE`, which shares the X16's
+SD card with the computers on the same network while Veranda File Share
+runs on the X16: the ESP32 runs a small web server (a page for any
+browser, and an HTTP API that Veranda's `x16share.py` uses for backups
+and for pushing a package onto the card) and passes each request to the
+X16 in frames with a CRC-32 over the serial line, at up to 460800 baud.
+A PIN shown on the X16 guards every request, and only the local network
+is answered.
+
 It is optional: Veranda works the same with Zimodem itself.
 
 - `VPIC.md`: the command, the reply, what it does to a picture
 - `VCHIP.md`: the music command, its stream, the conversion
 - `TLS.md`: (1.1) what is checked, the clock, the roots, `AT+VTLS`, STARTTLS
+- `FILES.md`: (1.2) `AT+VFILE`, the frames on the serial line, the web
+  server's API, the speed
 - `FLASHING.md`: saving the card's firmware, flashing this one over USB,
   checking it, going back
 - `dist/`: the firmware built (`build.sh`)
@@ -55,15 +66,18 @@ added:
 | `zimodem/src/vchip/` | (VCHIP) the music's conversion, portable C99 (VGM, VGZ through `src/vpic/miniz`'s inflate, ZSM, ZIP) |
 | `zimodem/zvtls.ino`, `zimodem/zvtls.h` | (1.1) `AT+VTLS`; `VTlsClient`, the TLS client every TLS connection now uses (a `WiFiClient` socket with `src/vtls` on it) in place of `WiFiClientSecure` with `setInsecure()`; STARTTLS on a node; the ESP32's clock by SNTP; the setting's file `/zveranda.txt` |
 | `zimodem/src/vtls/` | (1.1) the TLS, portable C99 on mbedtls: `vtls.c` (the session, the verify callback that anchors a chain at any certificate a root signed, the dates, the name, the command's parsing), `vt_roots.c` (Mozilla's 113 roots, generated) |
-| `zimodem/zimodem.ino` | `INCLUDE_VPIC`, `INCLUDE_VCHIP`, (1.1) `INCLUDE_VTLS` (on), `zvpic.h`, `zvchip.h`, `zvtls.h` included; (1.1) SNTP started after the settings are loaded |
-| `zimodem/zcommand.ino`, `zcommand.h` | `AT+` hands `VCHIP...` to `zvchip.ino`, `VPIC...` to `zvpic.ino` and (1.1) `VTLS...` to `zvtls.ino` before its own commands (7 lines each); (1.1) `AT&W` also saves, `ATZ` reloads and `AT&F` removes `AT+VTLS`'s setting; a failed `ATC`/`ATD` prints the TLS reason |
+| `zimodem/zimodem.ino` | `INCLUDE_VPIC`, `INCLUDE_VCHIP`, (1.1) `INCLUDE_VTLS` (on), (1.2) `INCLUDE_VFILE` (on), `zvpic.h`, `zvchip.h`, `zvtls.h`, `zvfile.h` included; (1.1) SNTP started after the settings are loaded |
+| `zimodem/zcommand.ino`, `zcommand.h` | `AT+` hands `VCHIP...` to `zvchip.ino`, `VPIC...` to `zvpic.ino`, (1.1) `VTLS...` to `zvtls.ino` and (1.2) `VFILE...` to `zvfile.ino` before its own commands (7 lines each); (1.1) `AT&W` also saves, `ATZ` reloads and `AT&F` removes `AT+VTLS`'s setting; a failed `ATC`/`ATD` prints the TLS reason |
 | `zimodem/wificlientnode.ino`, `.h` | a constructor for a connection whose other end is inside the modem (14 lines); (1.1) `createWiFiClient(true)` makes a `VTlsClient`, `startTls()` declared |
 | `zimodem/proto_ftp.ino` | (1.1) the FTPS data connection checks the control connection's name, not the address PASV gave |
+| `zimodem/zvfile.ino`, `zimodem/zvfile.h` | (1.2) `AT+VFILE`: the mode, the serial rate changed and put back, the `WiFiServer` while the mode lasts |
+| `zimodem/src/vfile/` | (1.2) the file sharing, portable C99: `vfile.c` (the frames, the session, HTTP, the PIN, the names, the listing's parsing), `page.html` (the page; `host/vfpage.py` makes `vf_page.h` of it) |
 | `zimodem/partitions.csv` | Zimodem's own layout (as its `esp32_prod_bin`), so a merged image keeps the settings where Zimodem keeps them |
 | `build.sh` | the build for the card (`INCLUDE_CMDRX16`, ESP32 Dev Module, 4 MB) |
 | `host/` | the conversion built for a PC: `vpic` (`info`, `convert`, `fetch`, `scaled`, `time`) and `test_vpic.py`, its tests against Pillow; (1.1) `vpicmodel.py`, the palettes' and T8's steps in Python, which the tests compare byte for byte, `corpus.py` their pictures, and `vpic10` (`make test`), 1.0 built from its commit, whose replies 1.1 must give unchanged |
 | `host/` (VCHIP) | `vchip` (`info`, `convert`, `fetch`, `stats`), `vchipmodel.py` (the conversion in Python), `test_vchip.py` (the C byte for byte the model's; a ZIP's track by Range), `vchipfiles.py` (songs made for the tests), `vchipserve.py` (a small HTTP server with Range and a log) |
 | `host/` (1.1) | `vtls_test.c` and `test_vtls.py` (`make test-vtls`; `VTLS_NET=1` for real servers): `src/vtls` against a PC's mbedtls 3 |
+| `host/` (1.2) | `vfile` (`unit`; `card`, the core with a real web server and a TCP socket for the serial line), `vfilex16.py` (the X16's side in Python on a folder), `test_vfile.py` (`make test-vfile`) |
 | `tools/parttable.py` | a flash image's partition table, and how to flash over it |
 | `tools/gen_crt_bundle.py`, `tools/cacert.pem` | (1.1) the roots: curl's copy of Mozilla's root store, and the script that makes `vt_roots.c` from it |
 
@@ -77,13 +91,17 @@ allocates from the heap only while it runs (its file or ZIP entry, at most
 1,193,168 bytes (54,400 more than VCHIP 1.0's: 51,582 of them the roots;
 120 bytes more static RAM); a TLS connection allocates its session from
 the heap as before (some 40 KB), and `AT+VPIC`'s and `AT+VCHIP`'s tasks
-have 2 KB more stack each while they run.
+have 2 KB more stack each while they run. Veranda Zimodem 1.2's app is
+1,215,056 bytes (21,888 more than 1.1's, 7 KB of them the page; its static
+RAM 57,216 bytes); `AT+VFILE`'s mode allocates its state (some 14 KB) from the
+heap only while it lasts, and asks for 24 KB more free before it starts.
 
 ## Building
 
     ./build.sh                  # the firmware, into dist/
     make -C host && make -C host test   # the conversion on a PC, its tests
     make -C host test-vtls      # (1.1) the TLS on a PC (needs mbedtls 3; VTLS_NET=1 for real servers)
+    make -C host test-vfile     # (1.2) the file sharing's core on a PC
 
 ## Licences
 
@@ -99,6 +117,10 @@ have 2 KB more stack each while they run.
   2.0, as `zvpic.ino`. The bundle's form (each root's subject and key,
   sorted by subject) is ESP-IDF's x509 certificate bundle's (Apache 2.0,
   Espressif Systems); the code is this repository's own.
+- (1.2) `zimodem/src/vfile/`, `host/vfile.c`, `host/vfilex16.py`,
+  `host/test_vfile.py` and `host/vfpage.py`: MIT (`LICENSE.vpic`),
+  Copyright (c) 2026 Marcin Spoczynski. `zvfile.ino` and `zvfile.h`:
+  Apache 2.0, as `zvpic.ino`.
 - (1.1) The root certificates (`tools/cacert.pem` and the subjects and keys
   in `zimodem/src/vtls/vt_roots.c`): Mozilla's root store, under the
   Mozilla Public License 2.0, as extracted by curl's `mk-ca-bundle.pl`.

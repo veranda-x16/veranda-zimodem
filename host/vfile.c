@@ -21,7 +21,8 @@
        --nofirmware                 AT+VFILE... answers ERROR (stock Zimodem)
        --noise <n>                  every n-th frame byte from the X16 is
                                     damaged (the CRC and the resending)
-       --once                       exit when the first session is over
+       --once                       exit when the first session is over (and 3 s
+                                    without a byte from the X16 have passed)
 
    Copyright (c) 2026 Marcin Spoczynski. MIT licence (LICENSE.vpic).
 */
@@ -89,6 +90,10 @@ static int unit(void)
   check("an empty frame is 9 bytes", n == 9 && f[0] == 'V' && f[1] == 'P' && f[2] == 7 && f[3] == 0 && f[4] == 0);
   check("its CRC covers type .. payload", (f[5] | f[6] << 8 | (uint32_t)f[7] << 16 | (uint32_t)f[8] << 24) == vf_crc32(0, f + 1, 4));
   /* names */
+  check("192.168.1.20, 10.0.0.5, 172.20.1.1, 127.0.0.1, fe80::1 are local", vf_local("192.168.1.20") && vf_local("10.0.0.5")
+        && vf_local("172.20.1.1") && vf_local("127.0.0.1") && vf_local("fe80::1") && vf_local("::ffff:192.168.0.2"));
+  check("8.8.8.8, 172.32.0.1, 2001:db8::1, \"\" are not", !vf_local("8.8.8.8") && !vf_local("172.32.0.1")
+        && !vf_local("2001:db8::1") && !vf_local("") && !vf_local("192.168.1"));
   check("a plain path", vf_cardpath("/DOCUMENTS/Letter.txt", out, sizeof out, 0) == 0 && strcmp(out, "/DOCUMENTS/Letter.txt") == 0);
   check("slashes collapsed", vf_cardpath("//A///b/", out, sizeof out, 0) == 0 && strcmp(out, "/A/b") == 0);
   check("the root for a listing", vf_cardpath("/", out, sizeof out, 1) == 0 && strcmp(out, "/") == 0);
@@ -387,9 +392,11 @@ static int card(int argc, char **argv)
   char line[256];
   size_t ln = 0;
   int echo = 1, mode = 0, sessions = 0;
-  uint32_t vbaud = 0;
+  uint32_t vbaud = 0, endby = 0;
   for(;;)
   {
+    if(endby && (int32_t)(now_ms() - endby) > 0)
+      break;            /* (--once: the X16's commands after its session answered, then silence) */
     struct pollfd p = { ser, POLLIN, 0 };
     poll(&p, 1, mode ? 2 : 50);
     uint8_t b[4096];
@@ -402,6 +409,8 @@ static int card(int argc, char **argv)
         lg("the X16's line closed");
         break;
       }
+      if(endby)
+        endby = now_ms() + 3000;
     }
     if(mode)
     {
@@ -423,7 +432,7 @@ static int card(int argc, char **argv)
         mode = 0;
         sessions++;
         if(once && st.frames_in > 0)
-          break;        /* (a mode that never had the X16's hello is not the session) */
+          endby = now_ms() + 3000;      /* (a mode that never had the X16's hello is not the session) */
       }
       continue;
     }
