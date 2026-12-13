@@ -203,6 +203,9 @@ class ZCommand : public ZMode
 #if INCLUDE_VCHIP
     ZResult doVchipCommand(uint8_t *vbuf, int vlen);
 #endif
+#if INCLUDE_VFILE
+    ZResult doVfileCommand(uint8_t *vbuf, int vlen);
+#endif
 #if INCLUDE_VPIC
     ZResult doVpicCommand(uint8_t *vbuf, int vlen);
 #endif

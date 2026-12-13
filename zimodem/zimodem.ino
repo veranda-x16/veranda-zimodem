@@ -43,6 +43,9 @@ const char compile_date[] = __DATE__ " " __TIME__;
 #ifndef INCLUDE_VTLS
 # define INCLUDE_VTLS true // Veranda 1.1: TLS with certificates checked, STARTTLS, AT+VTLS (zvtls.ino, TLS.md)
 #endif
+#ifndef INCLUDE_VFILE
+# define INCLUDE_VFILE true // Veranda 1.2: AT+VFILE, the X16's card shared on the network (zvfile.ino, FILES.md)
+#endif
 
 // Figure out whether we are building for ESP8266 or ESP32
 #if defined(ARDUINO_ESP32_DEV) || defined(ARDUINO_ARCH_ESP32)
@@ -65,6 +68,7 @@ const char compile_date[] = __DATE__ " " __TIME__;
 # define ZIMODEM_ESP8266
 # undef INCLUDE_SSH
 # undef INCLUDE_VTLS
+# undef INCLUDE_VFILE
 # undef INCLUDE_SD_SHELL
 # undef INCLUDE_CBMMODEM
 #endif
@@ -236,6 +240,9 @@ class ZMode
 #if INCLUDE_VCHIP
 #  include "zvchip.h"
 #endif
+#if INCLUDE_VFILE
+#  include "zvfile.h"
+#endif
 
 #if INCLUDE_SD_SHELL
 #  if INCLUDE_HOSTCM
@@ -275,6 +282,9 @@ static ZStream streamMode;
 static ZCommand commandMode;
 static ZPrint printMode;
 static ZConfig configMode;
+#if INCLUDE_VFILE
+static ZVfileMode vfileMode;
+#endif
 static RealTimeClock zclock(0);
 #if INCLUDE_SD_SHELL
 #  if INCLUDE_HOSTCM

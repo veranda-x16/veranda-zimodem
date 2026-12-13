@@ -2960,6 +2960,13 @@ ZResult ZCommand::doSerialCommand()
         }
         break;
       case '+':
+#if INCLUDE_VFILE
+        if((vlen>=5)&&(lc(vbuf[0])=='v')&&(lc(vbuf[1])=='f')&&(lc(vbuf[2])=='i')&&(lc(vbuf[3])=='l')&&(lc(vbuf[4])=='e'))
+        {
+          result = doVfileCommand(vbuf+5,vlen-5); // (zvfile.ino)
+          break;
+        }
+#endif
 #if INCLUDE_VCHIP
         if((vlen>=5)&&(lc(vbuf[0])=='v')&&(lc(vbuf[1])=='c')&&(lc(vbuf[2])=='h')&&(lc(vbuf[3])=='i')&&(lc(vbuf[4])=='p'))
         {

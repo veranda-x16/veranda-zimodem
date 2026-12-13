@@ -22,7 +22,21 @@ MBEDTLS_LIB ?= /usr/lib/mbedtls3
 VTSRC   := vtls_test.c ../zimodem/src/vtls/vtls.c ../zimodem/src/vtls/vt_roots.c
 VTFLAGS := -std=c99 -O2 -Wall -Wextra -DMBEDTLS_ALLOW_PRIVATE_ACCESS -I$(MBEDTLS_INC)
 
-all: $(OUT)/vpic $(OUT)/vchip
+# (VFILE, firmware 1.2) the file sharing's core on a PC: its unit test and a
+# stand-in for the card (the serial line on a TCP socket, a real web server)
+VFSRC   := vfile.c ../zimodem/src/vfile/vfile.c
+VFHDR   := ../zimodem/src/vfile/vfile.h ../zimodem/src/vfile/vf_page.h
+
+all: $(OUT)/vpic $(OUT)/vchip $(OUT)/vfile
+
+$(OUT)/vfile: $(VFSRC) $(VFHDR)
+	$(CC) $(CFLAGS) -D_DEFAULT_SOURCE -o $@ $(VFSRC)
+
+../zimodem/src/vfile/vf_page.h: ../zimodem/src/vfile/page.html vfpage.py
+	python3 -I -B vfpage.py
+
+test-vfile: $(OUT)/vfile
+	python3 -I -B test_vfile.py $(OUT)/vfile
 
 # (VCHIP) the chip music conversion on a PC: Veranda's gate radio's stand-in and the tests
 $(OUT)/vchip: $(VCSRC) $(VCHDR)
@@ -53,6 +67,6 @@ test-vchip: $(OUT)/vchip
 	python3 -I -B test_vchip.py $(OUT)/vchip
 
 clean:
-	rm -rf $(OUT)/vpic $(OUT)/vchip $(OUT)/vpic10 $(OUT)/v10src $(OUT)/vtls_test
+	rm -rf $(OUT)/vpic $(OUT)/vchip $(OUT)/vfile $(OUT)/vpic10 $(OUT)/v10src $(OUT)/vtls_test
 
-.PHONY: all test test-vchip test-vtls clean
+.PHONY: all test test-vchip test-vtls test-vfile clean

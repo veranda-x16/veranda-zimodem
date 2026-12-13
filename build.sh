@@ -24,12 +24,13 @@ VER=$(sed -n 's/.*define ZIMODEM_VERSION "\(.*\)".*/\1/p' zimodem/zimodem.ino | 
 VP=$(sed -n 's/.*define VP_VERSION_S "\(.*\)".*/\1/p' zimodem/src/vpic/vpic.h)
 VC=$(sed -n 's/.*define VC_VERSION_S "\(.*\)".*/\1/p' zimodem/src/vchip/vchip.h)
 VT=$(sed -n 's/.*define VT_VERSION_S "\(.*\)".*/\1/p' zimodem/src/vtls/vtls.h)
-NAME=veranda-zimodem-$VER-vpic$VP-vchip$VC-vtls$VT
+VF=$(sed -n 's/.*define VF_VERSION_S "\(.*\)".*/\1/p' zimodem/src/vfile/vfile.h)
+NAME=veranda-zimodem-$VER-vpic$VP-vchip$VC-vtls$VT-vfile$VF
 mkdir -p "$BUILD" dist
 arduino-cli compile -b "$FQBN" --build-path "$BUILD" \
 	--build-property "compiler.cpp.extra_flags=-DINCLUDE_CMDRX16=1" \
 	--build-property "compiler.c.extra_flags=-DINCLUDE_CMDRX16=1" \
-	zimodem 2>&1 | grep -i "sketch uses\|global variables\|error\|warning: unused\|zvpic\|vpic\|vchip\|vtls" || true
+	zimodem 2>&1 | grep -i "sketch uses\|global variables\|error\|warning: unused\|zvpic\|vpic\|vchip\|vtls\|vfile" || true
 BOOT=$(ls ~/.arduino15/packages/esp32/hardware/esp32/2.0.17/tools/partitions/boot_app0.bin)
 cp "$BUILD/zimodem.ino.bin" "dist/$NAME.bin"
 cp "$BUILD/zimodem.ino.bootloader.bin" dist/bootloader.bin
