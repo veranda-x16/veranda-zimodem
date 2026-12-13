@@ -37,6 +37,12 @@ and for pushing a package onto the card) and passes each request to the
 X16 in frames with a CRC-32 over the serial line, at up to 460800 baud.
 A PIN shown on the X16 guards every request, and only the local network
 is answered.
+VMP3 1.0 adds `AT+VMP3`, internet radio: the ESP32 fetches an MP3 station
+(Icecast or SHOUTcast, http or https, a PLS or M3U playlist naming one),
+decodes it (minimp3), mixes it to mono, filters and resamples it to VERA's
+PCM rate, and sends it as IMA ADPCM at the rate the X16 plays it, with the
+station's titles (ICY metadata). Veranda Radio plays it on VERA's PCM. AAC,
+Ogg and HLS stations are refused with the reason (no permissive decoder).
 
 It is optional: Veranda works the same with Zimodem itself.
 
@@ -45,6 +51,7 @@ It is optional: Veranda works the same with Zimodem itself.
 - `TLS.md`: (1.1) what is checked, the clock, the roots, `AT+VTLS`, STARTTLS
 - `FILES.md`: (1.2) `AT+VFILE`, the frames on the serial line, the web
   server's API, the speed
+- `MP3.md`: (VMP3) internet radio: `AT+VMP3`, its reply, the decoding, what the X16 does
 - `FLASHING.md`: saving the card's firmware, flashing this one over USB,
   checking it, going back
 - `dist/`: the firmware built (`build.sh`)
@@ -68,6 +75,10 @@ added:
 | `zimodem/src/vtls/` | (1.1) the TLS, portable C99 on mbedtls: `vtls.c` (the session, the verify callback that anchors a chain at any certificate a root signed, the dates, the name, the command's parsing), `vt_roots.c` (Mozilla's 113 roots, generated) |
 | `zimodem/zimodem.ino` | `INCLUDE_VPIC`, `INCLUDE_VCHIP`, (1.1) `INCLUDE_VTLS` (on), (1.2) `INCLUDE_VFILE` (on), `zvpic.h`, `zvchip.h`, `zvtls.h`, `zvfile.h` included; (1.1) SNTP started after the settings are loaded |
 | `zimodem/zcommand.ino`, `zcommand.h` | `AT+` hands `VCHIP...` to `zvchip.ino`, `VPIC...` to `zvpic.ino`, (1.1) `VTLS...` to `zvtls.ino` and (1.2) `VFILE...` to `zvfile.ino` before its own commands (7 lines each); (1.1) `AT&W` also saves, `ATZ` reloads and `AT&F` removes `AT+VTLS`'s setting; a failed `ATC`/`ATD` prints the TLS reason |
+| `zimodem/zvmp3.ino`, `zimodem/zvmp3.h` | (VMP3) `AT+VMP3`: the command, the connection inside the modem, the station's fetch (plain or TLS), the decoding in a FreeRTOS task, a 16 KB ring the X16's reading empties |
+| `zimodem/src/vmp3/` | (VMP3) portable C99: HTTP/ICY, playlists, reconnects, minimp3 (CC0), the resampler and low-pass to VERA's rate, IMA ADPCM; `host/vmp3.c`, `vmp3model.py`, `test_vmp3.py`, `vmp3serve.py`, `vmp3files.py` its tests on a PC |
+| `zimodem/zimodem.ino` | `INCLUDE_VPIC`, `INCLUDE_VCHIP`, (1.1) `INCLUDE_VTLS` (on), `zvpic.h`, `zvchip.h`, `zvtls.h` included; (1.1) SNTP started after the settings are loaded |
+| `zimodem/zcommand.ino`, `zcommand.h` | `AT+` hands `VCHIP...` to `zvchip.ino`, `VPIC...` to `zvpic.ino` and (1.1) `VTLS...` to `zvtls.ino` before its own commands (7 lines each); (1.1) `AT&W` also saves, `ATZ` reloads and `AT&F` removes `AT+VTLS`'s setting; a failed `ATC`/`ATD` prints the TLS reason |
 | `zimodem/wificlientnode.ino`, `.h` | a constructor for a connection whose other end is inside the modem (14 lines); (1.1) `createWiFiClient(true)` makes a `VTlsClient`, `startTls()` declared |
 | `zimodem/proto_ftp.ino` | (1.1) the FTPS data connection checks the control connection's name, not the address PASV gave |
 | `zimodem/zvfile.ino`, `zimodem/zvfile.h` | (1.2) `AT+VFILE`: the mode, the serial rate changed and put back, the `WiFiServer` while the mode lasts |

@@ -2974,6 +2974,13 @@ ZResult ZCommand::doSerialCommand()
           break;
         }
 #endif
+#if INCLUDE_VMP3
+        if((vlen>=4)&&(lc(vbuf[0])=='v')&&(lc(vbuf[1])=='m')&&(lc(vbuf[2])=='p')&&(vbuf[3]=='3'))
+        {
+          result = doVmp3Command(vbuf+4,vlen-4); // (zvmp3.ino; its arguments' case kept)
+          break;
+        }
+#endif
 #if INCLUDE_VPIC
         if((vlen>=4)&&(lc(vbuf[0])=='v')&&(lc(vbuf[1])=='p')&&(lc(vbuf[2])=='i')&&(lc(vbuf[3])=='c'))
         {

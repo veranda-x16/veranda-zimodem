@@ -209,6 +209,9 @@ class ZCommand : public ZMode
 #if INCLUDE_VPIC
     ZResult doVpicCommand(uint8_t *vbuf, int vlen);
 #endif
+#if INCLUDE_VMP3
+    ZResult doVmp3Command(uint8_t *vbuf, int vlen);
+#endif
 #if INCLUDE_VTLS
     ZResult doVtlsCommand(uint8_t *vbuf, int vlen);
     void vtlsReportFailure(uint32_t seq);
