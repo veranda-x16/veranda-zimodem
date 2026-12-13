@@ -646,13 +646,15 @@ void setup()
     SPIFFS.begin();
     debugPrintf("SPIFFS Formatted.\r\n");
   }
+  // (before begin: the ESP32 core refuses a resize once the port runs, and
+  // then the buffer stays at 256 bytes; later begin()s keep this size)
+  HWSerial.setRxBufferSize(RX_BUFFER_SIZE);
 # ifdef DEFAULT_PIN_RXD
     debugPrintf("Using BPS %d, RXD %d, TXD %d\r\n",DEFAULT_BAUD_RATE,DEFAULT_PIN_RXD, DEFAULT_PIN_TXD);
     HWSerial.begin(DEFAULT_BAUD_RATE, DEFAULT_SERIAL_CONFIG, DEFAULT_PIN_RXD, DEFAULT_PIN_TXD);
 # else
     HWSerial.begin(DEFAULT_BAUD_RATE, DEFAULT_SERIAL_CONFIG);  //Start Serial
 # endif
-  HWSerial.setRxBufferSize(RX_BUFFER_SIZE);
   commandMode.loadConfig();
   PhoneBookEntry::loadPhonebook();
 #if INCLUDE_VTLS
