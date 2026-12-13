@@ -26,7 +26,6 @@ Every request is logged (--log): "GET <path> icy=<0|1>" and how it ended.
 MIT licence (see LICENSE.vpic)."""
 import argparse
 import os
-import socket
 import socketserver
 import threading
 import time

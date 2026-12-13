@@ -29,3 +29,12 @@
    Thu Dec 3 04:12:02 2026 GMT"; the subjects and public keys of those
    certificates in src/vtls/vt_roots.c), licensed under the Mozilla
    Public License 2.0: https://mozilla.org/MPL/2.0/
+
+   Veranda Zimodem's VMP3 adds AT+VMP3, internet radio for the Commander
+   X16 (zvmp3.ino, src/vmp3), Copyright 2026 Marcin Spoczynski: zvmp3.ino
+   and zvmp3.h under the Apache License 2.0; src/vmp3 (vmp3.c, vmp3.h,
+   vm_mp3.c, vm_proto.c, vmp3_modem.h), tools/gen_vmp3_proto.py and
+   host/vmp3*.{c,py} under the MIT licence (LICENSE.vpic). The MP3
+   decoder is minimp3 (src/vmp3/minimp3, https://github.com/lieff/minimp3,
+   unchanged), released into the public domain under CC0 1.0 Universal
+   (src/vmp3/minimp3/LICENSE).
