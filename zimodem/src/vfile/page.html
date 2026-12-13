@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Veranda File Share</title>
+<style>
+body{font:15px/1.4 system-ui,sans-serif;margin:0;background:#f4efe6;color:#222}
+header{background:#3b6e5a;color:#fff;padding:10px 16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+header b{font-size:18px}main{padding:12px 16px;max-width:980px}
+#path a{color:#3b6e5a;text-decoration:none}#path a:hover{text-decoration:underline}
+table{border-collapse:collapse;width:100%;background:#fff;margin-top:8px}
+td,th{padding:5px 8px;border-bottom:1px solid #e3ddd2;text-align:left}th{background:#ebe4d7}
+td.n{text-align:right;white-space:nowrap}tr:hover td{background:#faf7f1}
+button{font:inherit;padding:3px 9px;border:1px solid #8a8070;background:#fff;border-radius:4px;cursor:pointer}
+button:hover{background:#efe9df}.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
+#msg{margin-top:8px;min-height:1.4em}.err{color:#a02020}#prog{width:240px}
+#pin{display:none;margin-top:30px}#pin input{font-size:20px;width:8em;letter-spacing:3px}
+#drop{border:2px dashed #b9ae9c;padding:10px;margin-top:8px;text-align:center;color:#776}
+#drop.on{background:#e6f0ea}a.f{color:#222}
+</style></head><body>
+<header><b>Veranda File Share</b><span id="info"></span></header>
+<main>
+<div id="pin"><p>Type the PIN shown on the X16's screen.</p>
+<input id="pinbox" inputmode="numeric" autocomplete="off"> <button onclick="setpin()">Open</button></div>
+<div id="ui" style="display:none">
+<div id="path"></div>
+<div class="bar"><button onclick="ls(cur)">Refresh</button><button onclick="mkdir()">New folder</button>
+<label><button onclick="document.getElementById('files').click()">Upload files</button></label>
+<input type="file" id="files" multiple style="display:none" onchange="upl(this.files)">
+<progress id="prog" max="1" value="0" style="display:none"></progress><span id="pct"></span></div>
+<div id="drop">Drop files here to copy them to this folder</div>
+<div id="msg"></div>
+<table><thead><tr><th>Name</th><th class="n">Size</th><th>Date</th><th></th></tr></thead><tbody id="list"></tbody></table>
+<p id="foot"></p></div>
+</main>
+<script>
+var pin=sessionStorage.getItem('vpin')||'',cur='/',busy=0;
+function $(i){return document.getElementById(i)}
+function esc(s){return s.replace(/[&<>"']/g,function(c){return'&#'+c.charCodeAt(0)+';'})}
+function q(p){return encodeURIComponent(p)}
+function join(a,b){return a=='/'?'/'+b:a+'/'+b}
+function msg(t,e){$('msg').innerHTML=e?'<span class="err">'+esc(t)+'</span>':esc(t)}
+function size(n){return n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KB':(n/1048576).toFixed(1)+' MB'}
+function api(m,u,body,cb,prog){var x=new XMLHttpRequest();x.open(m,u);x.setRequestHeader('X-PIN',pin);
+if(prog)x.upload.onprogress=function(e){prog(e.loaded,e.total)};
+x.onload=function(){var j={};try{j=JSON.parse(x.responseText)}catch(e){j={ok:false,error:x.statusText}}
+if(x.status==401||x.status==429){askpin(j.error);return}cb(j,x.status)};
+x.onerror=function(){cb({ok:false,error:'the X16 is not answering'},0)};x.send(body||null)}
+function askpin(t){$('ui').style.display='none';$('pin').style.display='block';if(t)msg(t,1);$('pinbox').focus()}
+function setpin(){pin=$('pinbox').value.trim();sessionStorage.setItem('vpin',pin);start()}
+$('pinbox').onkeydown=function(e){if(e.key=='Enter')setpin()};
+function start(){api('GET','/api/info',null,function(j){if(!j.ok){askpin(j.error);return}
+$('pin').style.display='none';$('ui').style.display='block';msg('');
+$('info').textContent=j.firmware+' · '+j.baud+' baud';ls(cur)})}
+function ls(p){if(busy)return;busy=1;msg('Reading '+p+' ...');api('GET','/api/ls?path='+q(p),null,function(j){busy=0;
+if(!j.ok){msg(j.error+(j.message?': '+j.message:''),1);return}cur=p;msg('');show(j)})}
+function show(j){var h='',parts=cur.split('/').filter(Boolean),a='/';
+var b='<a href="#" onclick="ls(\'/\');return false">'+esc(j.volume||'Card')+'</a>';
+parts.forEach(function(s){a=join(a,s);b+=' / <a href="#" data-p="'+esc(a)+'" onclick="ls(this.dataset.p);return false">'+esc(s)+'</a>'});
+$('path').innerHTML=b;
+j.entries.sort(function(x,y){return(y.dir-x.dir)||x.name.localeCompare(y.name)});
+if(cur!='/'){h+='<tr><td><a href="#" onclick="up();return false">..</a></td><td></td><td></td><td></td></tr>'}
+j.entries.forEach(function(e){var p=join(cur,e.name),ep=esc(p);
+h+='<tr><td>'+(e.dir?'<a href="#" data-p="'+ep+'" onclick="ls(this.dataset.p);return false">📁 '+esc(e.name)+'</a>':
+'<a class="f" href="/api/get?path='+q(p)+'&pin='+q(pin)+'">'+esc(e.name)+'</a>')+'</td><td class="n">'+(e.dir?'':(e.exact?'':'~')+size(e.size))+
+'</td><td>'+esc(e.date)+'</td><td><button data-p="'+ep+'" onclick="ren(this.dataset.p)">Rename</button> <button data-p="'+ep+
+'" data-d="'+(e.dir?1:0)+'" onclick="del(this.dataset.p,this.dataset.d==1)">Delete</button></td></tr>'});
+$('list').innerHTML=h;$('foot').textContent=j.free?j.free:''}
+function up(){var i=cur.lastIndexOf('/');ls(i<=0?'/':cur.substring(0,i))}
+function done(j,what){busy=0;if(!j.ok)msg(what+': '+j.error+(j.message?' ('+j.message+')':''),1);else msg(what+': done');ls(cur)}
+function mkdir(){var n=prompt('The new folder\'s name');if(!n||busy)return;busy=1;
+api('POST','/api/mkdir?path='+q(join(cur,n)),null,function(j){done(j,'New folder '+n)})}
+function ren(p){var o=p.substring(p.lastIndexOf('/')+1),n=prompt('The new name for '+o,o);if(!n||n==o||busy)return;busy=1;
+api('POST','/api/mv?path='+q(p)+'&to='+q(n),null,function(j){done(j,'Rename '+o)})}
+function del(p,d){if(busy)return;if(!confirm('Delete '+(d?'the folder ':'')+p+' from the X16\'s card?'+(d?' (Only an empty folder can be deleted.)':'')))return;
+busy=1;api('POST','/api/rm?path='+q(p),null,function(j){done(j,'Delete '+p)})}
+var T=[];(function(){for(var n=0;n<256;n++){var c=n;for(var k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;T[n]=c>>>0}})();
+function crc32(b){var c=~0;for(var i=0;i<b.length;i++)c=T[(c^b[i])&255]^(c>>>8);return(~c)>>>0}
+function upl(files){files=Array.prototype.slice.call(files);if(busy||!files.length)return;
+var names={};document.querySelectorAll('#list a').forEach(function(a){names[a.textContent.replace(/^📁 /,'')]=1});
+busy=1;var i=0;$('prog').style.display='inline';
+function next(){if(i>=files.length){$('prog').style.display='none';$('pct').textContent='';busy=0;ls(cur);return}
+var f=files[i++];if(names[f.name]&&!confirm(f.name+' is there already. Replace it?')){next();return}
+var r=new FileReader();r.onload=function(){var b=new Uint8Array(r.result),c=('0000000'+crc32(b).toString(16)).slice(-8);
+msg('Copying '+f.name+' ('+i+' of '+files.length+') ...');
+api('PUT','/api/put?path='+q(join(cur,f.name))+'&crc='+c,b,function(j){if(!j.ok){msg(f.name+': '+j.error+(j.message?' ('+j.message+')':''),1);
+$('prog').style.display='none';busy=0;ls(cur);return}next()},function(a,t){$('prog').value=t?a/t:0;$('pct').textContent=size(a)+' of '+size(t)})};
+r.readAsArrayBuffer(f)}next()}
+var d=$('drop');d.ondragover=function(e){e.preventDefault();d.className='on'};d.ondragleave=function(){d.className=''};
+d.ondrop=function(e){e.preventDefault();d.className='';upl(e.dataTransfer.files)};
+if(pin)start();else askpin();
+</script></body></html>
