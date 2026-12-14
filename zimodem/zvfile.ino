@@ -31,15 +31,23 @@ static void vfSer(void *ctx, const uint8_t *b, size_t n)
   HWSerial.write(b, n);
 }
 
+/* (V1062) a slot is the core's from its accept to its close: WiFiClient's
+   bool (connected()) is not asked, because in arduino-esp32 2.0.17 it
+   reads errno after a recv of 0 bytes, which may be left from another
+   socket: a connection still in use could look free, be replaced by the
+   next one, and its socket closed under the core's handle */
+static bool vfUsed[VF_CLIENTS];
+
 static int vfAccept(void *ctx)
 {
   if(vfServer == NULL || !vfServer->hasClient())
     return -1;
   for(int i = 0; i < VF_CLIENTS; i++)
-    if(!vfCl[i])
+    if(!vfUsed[i])
     {
       vfCl[i] = vfServer->available();
       vfCl[i].setNoDelay(true);
+      vfUsed[i] = true;
       return i;
     }
   return -1;
@@ -50,24 +58,34 @@ static int vfRead(void *ctx, int h, uint8_t *b, size_t n)
   int a = vfCl[h].available();
   if(a > 0)
     return vfCl[h].read(b, (size_t)a < n ? (size_t)a : n);
-  return vfCl[h].connected() ? 0 : -1;
+  return vfCl[h].fd() >= 0 && vfCl[h].connected() ? 0 : -1;
 }
+
+/* (V1062) the core writes to the PC before it answers the X16's frame, and
+   nothing reads the serial line meanwhile: a write that makes no progress
+   is given up 3 s after the X16's last frame (the core then answers 'x':
+   the operation stopped), well inside the X16's 8 s for an answer and the
+   core's 10 s of silence (VF_IDLE_MS, counted from that frame) */
+#define VFILE_WRITE_MS 3000
 
 static int vfWrite(void *ctx, int h, const uint8_t *b, size_t n)
 {
-  unsigned long t = millis();
   while(n > 0)
   {
+    if(vfCl[h].fd() < 0)
+      return -1;
     size_t w = vfCl[h].write(b, n);
     if(w > 0)
     {
       b += w;
       n -= w;
-      t = millis();
       continue;
     }
-    if(!vfCl[h].connected() || millis() - t > 10000)
+    if(vfCl[h].fd() < 0 || millis() - vfS->lastframe > VFILE_WRITE_MS)
+    {
+      debugPrintf("vfile: a write to the PC given up (%u bytes left)\r\n", (unsigned)n);
       return -1;
+    }
     delay(1);
   }
   return 0;
@@ -76,6 +94,7 @@ static int vfWrite(void *ctx, int h, const uint8_t *b, size_t n)
 static void vfClose(void *ctx, int h)
 {
   vfCl[h].stop();
+  vfUsed[h] = false;
 }
 
 static void vfPeer(void *ctx, int h, char *buf, size_t n)
@@ -115,7 +134,10 @@ void ZVfileMode::back()
     vfS = NULL;
   }
   for(int i = 0; i < VF_CLIENTS; i++)
+  {
     vfCl[i].stop();
+    vfUsed[i] = false;
+  }
   if(vfServer != NULL)
   {
     vfServer->end();
