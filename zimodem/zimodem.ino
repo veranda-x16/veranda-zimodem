@@ -590,6 +590,11 @@ static bool checkPlusPlusPlusEscape()
   return false;
 }
 
+// (AT+VFILE's and the packet code's buffers: 8 KB, the core's default, was too little)
+#ifdef ZIMODEM_ESP32
+SET_LOOP_TASK_STACK_SIZE(12288);
+#endif
+
 void setup() 
 {
   for(int i=0;i<MAX_PIN_NO;i++)

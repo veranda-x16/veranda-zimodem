@@ -130,6 +130,7 @@ void ZVfileMode::back()
     vf_stop(vfS);
     debugPrintf("vfile: over: frames %u, bad %u, again %u, up %u, down %u\r\n", vfS->frames_in, vfS->frames_bad,
                 vfS->frames_again, vfS->bytes_up, vfS->bytes_down);
+    debugPrintf("vfile: the loop task's stack: %u bytes never used\r\n", (unsigned)uxTaskGetStackHighWaterMark(NULL));
     free(vfS);
     vfS = NULL;
   }

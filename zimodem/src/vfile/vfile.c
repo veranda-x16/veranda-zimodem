@@ -750,17 +750,27 @@ static void listrec(vf_state *s, vf_client *c, const uint8_t *r, size_t n)
 
 static void liststart(vf_state *s, vf_client *c)
 {
-  char a[VF_HEADMAX + 1], js[VF_HEADMAX + 64];
-  if(vf_query(c->target, "path", a, sizeof a))
+  /* (the heap, not the stack: 6.3 KB of buffers here under frame()'s 3.7
+     overflowed the ESP32 loop task's 8 KB at every listing's first frame) */
+  const size_t na = VF_HEADMAX + 1, nj = VF_HEADMAX + 64, nb = VF_HEADMAX + 128;
+  char *a = (char *)malloc(na + nj + nb);
+  if(a == NULL)
+  {
+    opgone(s);
+    return;
+  }
+  char *js = a + na, *b = js + nj;
+  if(vf_query(c->target, "path", a, na))
     a[0] = 0;
   head(s, c, 200, "application/json; charset=utf-8", -1, NULL);
-  jstr(js, sizeof js, a);
-  char b[VF_HEADMAX + 128];
-  snprintf(b, sizeof b, "{\"path\":\"%s\",\"entries\":[", js);
-  if(cputs(s, c, b) < 0)
-    opgone(s);
+  jstr(js, nj, a);
+  snprintf(b, nb, "{\"path\":\"%s\",\"entries\":[", js);
+  int r = cputs(s, c, b);
+  free(a);
   s->jfirst = 1;
   s->opstate = OP_STREAM;
+  if(r < 0)
+    opgone(s);
 }
 
 /* GET: the answer's head, once the X16 knows the file's size */

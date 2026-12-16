@@ -495,20 +495,26 @@ static int text_rec(vm_dec *d, int type, const uint8_t *s, size_t n)
     return n ? put(d, s, n) : 0;
 }
 
+/* (no vm_dec here: it is 18 KB, and the modem calls this from its loop task,
+   whose whole stack is less) */
 int vm_error_reply(const vm_params *p, int st, int detail, vm_out_fn out, void *ctx)
 {
-    vm_dec d;
-    uint8_t e[2];
-    memset(&d, 0, sizeof d);
-    d.p = *p;
-    d.out = out;
-    d.ctx = ctx;
-    d.detail = detail;
-    if (header(&d, st))
+    uint8_t h[VM_HDR + 2];
+    if (p->cancel != NULL && *p->cancel)
         return VM_E_CANCEL;
-    e[0] = VM_R_END;
-    e[1] = (uint8_t)st;
-    return put(&d, e, 2);
+    memset(h, 0, sizeof h);
+    h[0] = 'V';
+    h[1] = 'M';
+    h[2] = VM_VERSION;
+    h[3] = (uint8_t)st;
+    h[4] = (uint8_t)p->fmt;
+    h[5] = (uint8_t)p->vrate;
+    le32(h + 6, (uint32_t)vm_out_centihz(p->vrate));
+    le16(h + 18, p->fmt == VM_F_IMA4 ? VM_IMA_N : VM_BLOCK);
+    h[26] = (uint8_t)detail;
+    h[VM_HDR] = VM_R_END;
+    h[VM_HDR + 1] = (uint8_t)st;
+    return out(ctx, h, sizeof h) ? VM_E_CANCEL : 0;
 }
 
 int vm_begin(vm_dec *d, unsigned status, long metaint, const char *name, const char *ctype)

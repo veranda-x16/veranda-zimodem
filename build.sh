@@ -32,6 +32,8 @@ arduino-cli compile -b "$FQBN" --build-path "$BUILD" \
 	--build-property "compiler.cpp.extra_flags=-DINCLUDE_CMDRX16=1" \
 	--build-property "compiler.c.extra_flags=-DINCLUDE_CMDRX16=1" \
 	zimodem 2>&1 | grep -i "sketch uses\|global variables\|error\|warning: unused\|zvpic\|vpic\|vchip\|vtls\|vfile\|vmp3" || true
+# the tasks' stacks are deep enough (the PC tests cannot see it): else no dist
+python3 tools/stackcheck.py "$(find ~/.arduino15/packages/esp32 -name xtensa-esp32-elf-objdump | head -1)" "$BUILD/zimodem.ino.elf"
 BOOT=$(ls ~/.arduino15/packages/esp32/hardware/esp32/2.0.17/tools/partitions/boot_app0.bin)
 cp "$BUILD/zimodem.ino.bin" "dist/$NAME.bin"
 cp "$BUILD/zimodem.ino.bootloader.bin" dist/bootloader.bin
