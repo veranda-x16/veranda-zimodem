@@ -69,6 +69,57 @@ def hello(url=b'http://a.b/live', rate=42, fmt=1, pay=512, ver=1):
     return bytes([ver, pay & 255, pay >> 8, rate, fmt]) + url
 
 
+def need(vrate, fmt):
+    """the reply's bytes a second at VERA's vrate in fmt (audio records: 257 bytes each)"""
+    hz = 390625 * vrate / 1024
+    return hz / {1: 504, 2: 256, 3: 128}[fmt] * 257
+
+
+def capacity(so, baud, pay=1024, gap_ms=1.0, secs=4.0):
+    """the reply's bytes a second the link carries with the modem always
+    ahead (a full ring): the firmware's own frames, the X16 asking for pay
+    bytes at a time, the line's 10 bits a byte both ways, gap_ms each way
+    for the X16 and the modem to turn round (a guess: the real figure is
+    the hardware's)"""
+    k = Link(so)
+    k.put(frame('H', 0, hello(pay=pay)))
+    t = got = 0.0
+    seq = 1
+    blob = bytes(range(256)) * 64
+    while t < secs:
+        k.feed(blob)
+        q = frame('G', seq, bytes([pay & 255, pay >> 8]))
+        a = k.put(q)
+        r = unframe(a)
+        assert r and r[0] == 'd'
+        got += len(r[2]) - 1
+        t += (len(q) + len(a)) * 10 / baud + 2 * gap_ms / 1000
+        seq += 1
+    return got / t
+
+
+def throughput(so):
+    """(1.2) which rate and format the fast link carries: informative; the
+    X16 chooses (the firmware refuses none of them)"""
+    cap = {b: capacity(so, b) for b in (230400, 460800, 921600)}
+    print('      the fast link with answers of 1,024 bytes, 1 ms each way to turn round: '
+          + ', '.join('%d baud %.0f bytes/s' % (b, cap[b]) for b in sorted(cap)))
+    print('      (no time at all to turn round, the line\'s own limit: '
+          + ', '.join('%d baud %.0f bytes/s' % (b, capacity(so, b, gap_ms=0, secs=1)) for b in sorted(cap)) + ')')
+    rows = []
+    for vr in (21, 42, 58, 64, 87, 116, 128):
+        for fmt, nm in ((1, 'IMA4'), (2, 'PCM8'), (3, 'PCM16')):
+            n = need(vr, fmt)
+            fit = [b for b in sorted(cap) if cap[b] >= n * 1.05]
+            rows.append((vr, nm, n, fit))
+            print('      VERA %3d (%7.1f Hz) %-5s %6.0f bytes/s: %s' % (vr, 390625 * vr / 1024, nm, n,
+                  'fits %d baud and up (5%% to spare)' % fit[0] if fit else 'does not fit 921,600 baud'))
+    f = {(vr, nm): fit for vr, nm, n, fit in rows}
+    check(f[(42, 'IMA4')] and f[(42, 'IMA4')][0] <= 230400 and f[(128, 'IMA4')] and f[(128, 'PCM8')] == [921600]
+          and not f[(128, 'PCM16')] and not f[(116, 'PCM16')] and f[(87, 'PCM16')] == [921600],
+          'the link\'s room: IMA4 at 42 fits 230,400; PCM8 at 128 and PCM16 at 87 need 921,600; PCM16 at 116 and 128 fit nothing')
+
+
 def main():
     so = sys.argv[1]
     # hello: the parameters, the URL
@@ -79,7 +130,17 @@ def main():
     check(unframe(k.put(frame('H', 1, hello()))) == a and k.l.vlh_starts(k.h) == 1,
           'the same hello again: the same answer, the station begun once')
     print('      the session\'s memory: %d bytes' % k.l.vlh_statesize())
-    for h, what in ((hello(rate=15), 'rate 15'), (hello(rate=65), 'rate 65'), (hello(fmt=3), 'format 3'),
+    # (1.2) VERA 16-128 and PCM16 (format 3) taken
+    good = []
+    for rate in (16, 21, 42, 58, 64, 65, 87, 116, 128):
+        for fmt in (1, 2, 3):
+            j = Link(so)
+            a = unframe(j.put(frame('H', 1, hello(rate=rate, fmt=fmt))))
+            good.append(a == ('h', 1, b'\1\0\0\2') and j.l.vlh_vrate(j.h) == rate and j.l.vlh_fmt(j.h) == fmt
+                        and j.l.vlh_starts(j.h) == 1)
+    check(all(good), 'hello taken (status 0): VERA 16, 21, 42, 58, 64, 65, 87, 116, 128 x IMA4, PCM8, PCM16')
+    for h, what in ((hello(rate=15), 'rate 15'), (hello(rate=129), 'rate 129'), (hello(rate=255), 'rate 255'),
+                    (hello(fmt=0), 'format 0'), (hello(fmt=4), 'format 4'),
                     (hello(url=b'x'), 'no address'), (hello(url=b'http://a\0b.c/'), 'a 0 in the address'), (hello(ver=9), 'version 9')):
         j = Link(so)
         a = unframe(j.put(frame('H', 1, h)))
@@ -176,6 +237,7 @@ def main():
         check(ended and bytes(got) == data, '%s: %d bytes, each once (%d frames, %d bad, %d answered again, %d tries at worst)'
               % (what, len(got), s[0], s[1], s[2], worst))
 
+    throughput(so)
     print('test_vmlink: %s' % ('all passed' if not fails else '%d FAILED' % len(fails)))
     return 1 if fails else 0
 

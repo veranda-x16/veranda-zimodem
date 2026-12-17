@@ -2,11 +2,13 @@
    Veranda: AT+VMP3, internet radio made ready for the Commander X16 by the
    modem (MP3.md describes the command; src/vmp3 the decoding).
 
-     AT+VMP3?                       VMP3 1.1 MP3 ICY PLS M3U IMA4 PCM8
-                                    LINK 921600, then OK
+     AT+VMP3?                       VMP3 1.2 MP3 ICY PLS M3U IMA4 PCM8
+                                    PCM16 RATE128 LINK 921600, then OK
      AT+VMP3"?:0"                   CONNECT <id>: a connection whose data
                                     is that line (CR LF), then NO CARRIER
-     AT+VMP3"vrate,fmt:len"         CONNECT <id> (current): its first len
+     AT+VMP3"vrate,fmt:len"         (vrate 16-128, fmt 1 IMA4, 2 PCM8,
+                                    3 PCM16 (1.2))
+                                    CONNECT <id> (current): its first len
                                     bytes written (ATT) are the station's
                                     URL (http or https; a PLS or M3U
                                     playlist followed); then the modem

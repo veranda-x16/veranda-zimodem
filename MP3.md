@@ -10,6 +10,11 @@ titles. Veranda Radio plays it on VERA's PCM FIFO.
 VMP3 1.1 adds the fast link (`AT+VMP3=<rate>`, below): the same reply at a
 serial rate that carries 16 kHz sound. Everything of 1.0 is unchanged.
 
+VMP3 1.2 adds 16-bit PCM (format 3) and VERA's rates up to 128 (48,828
+Hz) for every format, on the fast link and on a connection alike: test
+builds to find the best sound the X16 can take. Everything else of 1.1 is
+unchanged; the header's version byte is still 1.
+
 `AT+VPIC`, `AT+VCHIP` and `AT+VTLS` are unchanged. Stock Zimodem (and a
 Veranda Zimodem without VMP3) answers `AT+VMP3...` with `ERROR`, which is
 how a program tells them apart.
@@ -17,11 +22,13 @@ how a program tells them apart.
 ## Asking whether it is there
 
     AT+VMP3?
-    VMP3 1.1 MP3 ICY PLS M3U IMA4 PCM8 LINK 921600
+    VMP3 1.2 MP3 ICY PLS M3U IMA4 PCM8 PCM16 RATE128 LINK 921600
     OK
 
 `LINK` and the fastest rate `AT+VMP3=` takes are 1.1's: a program that does
-not find the word uses the connection form (VMP3 1.0).
+not find the word uses the connection form (VMP3 1.0). `PCM16` (format 3)
+and `RATE128` (vrate up to 128) are 1.2's: without them, ask for format 1
+or 2 and vrate 16-64. `LINK 921600` stays at the line's end.
 
 Through a connection, as vrnet asks: `AT+VMP3"?:0"`, `CONNECT <id>`, the
 same line as the connection's data, then `NO CARRIER <id>`.
@@ -33,8 +40,9 @@ same line as the connection's data, then `NO CARRIER <id>`.
 
 then the station's address, `n` bytes (8 to 1,024), written to the
 connection (`ATT<n>` in packet mode). `vrate` is VERA's `AUDIO_RATE` value
-the X16 will play at (16-64: 390,625 x vrate / 1,024 Hz, so 21 is 8,010.9
-Hz, 42 is 16,021.7 Hz); `fmt` 1 is IMA ADPCM, 2 is 8-bit signed PCM. Only
+the X16 will play at (16-128, 1.1 16-64: 390,625 x vrate / 1,024 Hz, so 21
+is 8,010.9 Hz, 42 is 16,021.7 Hz, 128 48,828.1 Hz); `fmt` 1 is IMA ADPCM, 2
+is 8-bit signed PCM, 3 (1.2) 16-bit signed PCM. Only
 one station at a time; a second request, a bad argument, no Wi-Fi or too
 little memory is `ERROR`. The connection's end (`ATH<id>`) stops the
 stream.
@@ -55,7 +63,7 @@ A 32-byte header, then records, on the connection:
 | 14 | 1 | its channels |
 | 15 | 1 | MPEG layer |
 | 16 | 2 | kbps (the first frame's) |
-| 18 | 2 | samples a block (504 IMA, 256 PCM) |
+| 18 | 2 | samples a block (504 IMA, 256 PCM8, 128 PCM16) |
 | 20 | 4 | ICY metaint (0: no titles) |
 | 24 | 2 | the server's HTTP status |
 | 26 | 1 | detail (status 4: 1 AAC, 2 Ogg, 3 HLS, 4 no MP3 frames, 5 a playlist without an address) |
@@ -68,8 +76,10 @@ Records (numbers little-endian):
 
 - `A` (0x41) and 256 bytes: a block. IMA: the predictor (2 bytes, signed),
   the step index, 0, then 252 bytes of codes, the low nibble first: 504
-  samples; the header's predictor is not itself a sample. PCM: 256 signed
-  samples.
+  samples; the header's predictor is not itself a sample. PCM8: 256 signed
+  samples. PCM16 (1.2): 128 signed 16-bit samples, each the low byte
+  first (VERA's 16-bit order: the bytes go to the FIFO as they come). The
+  record is 257 bytes in every format.
 - `T` (0x54), n, n bytes: the title now playing (ICY `StreamTitle`), in
   Veranda's character set (ISO-8859-16; UTF-8 and Latin-1 converted, other
   letters by their base letter or `?`).
@@ -114,7 +124,7 @@ The X16's questions:
 
 | Type | Payload | |
 |---|---|---|
-| `H` | version (1), the most payload an answer may have (2 bytes, 64-1,024), vrate, fmt, the station's address (8 to 1,024 bytes) | the first frame: the station begins |
+| `H` | version (1), the most payload an answer may have (2 bytes, 64-1,024), vrate (16-128), fmt (1-3), the station's address (8 to 1,024 bytes) | the first frame: the station begins |
 | `G` | the most payload the answer may have (2 bytes; not above `H`'s) | the reply's next bytes |
 | `B` | none | goodbye |
 
@@ -145,6 +155,28 @@ frame, goes back to its old rate and finds it taking commands.
 An answer of 512 bytes takes 11.3 ms at 460,800 baud; IMA ADPCM at vrate 42
 (8,170 bytes a second with the records' bytes) needs 16 of them a second.
 
+### What fits the line (1.2)
+
+The reply's bytes a second: the output rate x 257 / 504 (IMA4), x 257 /
+256 (PCM8), x 257 / 128 (PCM16). What the link carries with answers of
+1,024 bytes (host/test_vmlink.py, the firmware's own frames, 10 bits a
+byte): 45,150 bytes a second at 460,800 baud and 90,300 at 921,600 if the
+X16 and the modem took no time to turn round; 41,500 and 76,800 if each
+takes 1 ms (a guess). With 5% to spare at 1 ms:
+
+| vrate | Hz | IMA4 | PCM8 | PCM16 |
+|---|---|---|---|---|
+| 42 | 16,021.7 | 8,170: 230,400 | 16,084: 230,400 | 32,169: 460,800 |
+| 58 | 22,125.2 | 11,282: 230,400 | 22,212: 460,800 | 44,423: 921,600 |
+| 64 | 24,414.1 | 12,449: 230,400 | 24,509: 460,800 | 49,019: 921,600 |
+| 87 | 33,187.9 | 16,923: 230,400 | 33,318: 460,800 | 66,635: 921,600 |
+| 116 | 44,250.5 | 22,564: 460,800 | 44,423: 921,600 | 88,847: none |
+| 128 | 48,828.1 | 24,898: 460,800 | 49,019: 921,600 | 98,038: none |
+
+PCM16 above vrate 87 is more than 921,600 baud carries. The modem refuses
+none of them: the X16 chooses (and must read the line and feed VERA that
+fast, which only the X16 shows).
+
 ## What the modem does
 
 - HTTP/1.0 with `Icy-MetaData: 1`, redirects (5 at most), chunked bodies,
@@ -159,6 +191,7 @@ An answer of 512 bytes takes 11.3 ms at 460,800 baud; IMA ADPCM at vrate 42
   64 phases interpolated, integer arithmetic) brings the stream's rate to
   VERA's, with its low-pass at 0.9 of the lower Nyquist rate (no aliasing
   from a 44.1 kHz stream into an 8 kHz output).
+- PCM16 (1.2): the resampler's samples themselves; PCM8 their high bytes.
 - IMA ADPCM as Microsoft's and Apple's, a block a record; differences held
   to 32,767 so a 16-bit add on the X16 clamps through its overflow flag.
 - A 16 KB ring between the decoding (a FreeRTOS task on core 0, 26 KB of
@@ -184,7 +217,11 @@ packets, so without the fast link Veranda Radio asks for vrate 21, IMA4;
 with it, for vrate 42 at 460,800 baud, then at 230,400 if that does not
 hold. The session's own memory is 2.2 KB, less than the packets' of a
 connection; the decoder and resampler need 28 KB at vrate 42 (35 KB at
-21), the task's stack 26 KB, the ring 16 KB, TLS some 40 KB.
+21; 1.2: 26 KB at 58, 25 KB at 64, 24 KB at 87, 23 KB at 116 and 128: the
+higher the rate, the fewer the resampler's taps), the task's stack 26 KB,
+the ring 16 KB, TLS some 40 KB. The resampler's work is about the same at
+every rate (more outputs, fewer taps each); the MP3 decoder's does not
+depend on it.
 
 AAC is not decoded: no decoder under a permissive licence was found (Helix
 is RPSL, FAAD2 GPL, FDK AAC's licence restricts it); AAC, Ogg and HLS

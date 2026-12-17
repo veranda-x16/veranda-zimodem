@@ -1,7 +1,8 @@
 /* vmp3: internet radio made ready for the Commander X16 (Veranda Radio) by
    the Wi-Fi modem's ESP32: an MP3 stream (Icecast, SHOUTcast; its ICY
    metadata) decoded, made mono, filtered and resampled to a rate of VERA's
-   PCM FIFO, and sent as 4-bit IMA ADPCM blocks (or 8-bit PCM) in records
+   PCM FIFO, and sent as 4-bit IMA ADPCM blocks (or 8-bit or, 1.2, 16-bit
+   PCM) in records
    the X16 plays (../../../MP3.md).
 
    Portable C99, no Arduino: the same code runs in the modem (AT+VMP3,
@@ -22,10 +23,13 @@ extern "C" {
 #endif
 
 #define VM_VERSION   1
-#define VM_VERSION_S "1.1"
+#define VM_VERSION_S "1.2"
 #define VM_HDR       32         /* the reply's header */
 #define VM_BLOCK     256        /* an audio record's payload */
 #define VM_IMA_N     504        /* samples in an IMA4 block (4 header bytes, 252 of nibbles) */
+#define VM_PCM16_N   128        /* (1.2) samples in a PCM16 block (2 bytes each, the low byte first) */
+#define VM_VRATE_MIN 16         /* VERA's AUDIO_RATE taken: 6,103.5 Hz ... */
+#define VM_VRATE_MAX 128        /* ... (1.2; 1.1: 64) 48,828.1 Hz */
 #define VM_TEXTMAX   127        /* a text record's bytes at most */
 
 /* status (the header's offset 3, an end record's byte) */
@@ -42,6 +46,9 @@ extern "C" {
 /* format (offset 4) */
 #define VM_F_IMA4    1          /* 4-bit IMA ADPCM, 504 samples a block */
 #define VM_F_PCM8    2          /* 8-bit signed PCM, 256 samples a block */
+#define VM_F_PCM16   3          /* (1.2) 16-bit signed PCM, little-endian (VERA's 16-bit
+                                   order: the low byte first), 128 samples a block: the
+                                   audio record stays VM_BLOCK bytes for every format */
 
 /* records after the header: a type byte, then */
 #define VM_R_AUDIO   0x41       /* 'A': VM_BLOCK bytes */
@@ -56,8 +63,19 @@ typedef struct {
     volatile int *cancel;       /* non-zero: stop; may be NULL */
 } vm_params;
 
-/* "<vrate>,<fmt>" (e.g. "42,1"): 0, or VM_E_ARGS */
+/* "<vrate>,<fmt>" (e.g. "42,1"; vrate VM_VRATE_MIN-VM_VRATE_MAX, fmt 1-3): 0, or VM_E_ARGS */
 int vm_parse_params(const char *s, vm_params *p);
+/* 1: vrate and fmt are ones the modem makes (inline: vmlink.c needs no more of vmp3.c) */
+static inline int vm_params_ok(unsigned vrate, int fmt)
+{
+    return vrate >= VM_VRATE_MIN && vrate <= VM_VRATE_MAX
+        && (fmt == VM_F_IMA4 || fmt == VM_F_PCM8 || fmt == VM_F_PCM16);
+}
+/* the samples in an audio record of fmt (504, 256, 128) */
+static inline unsigned vm_block_samples(int fmt)
+{
+    return fmt == VM_F_IMA4 ? VM_IMA_N : fmt == VM_F_PCM16 ? VM_PCM16_N : VM_BLOCK;
+}
 /* the output rate in hundredths of a hertz (42: 1,602,173) */
 unsigned long vm_out_centihz(unsigned vrate);
 

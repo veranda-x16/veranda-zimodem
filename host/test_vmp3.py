@@ -9,9 +9,10 @@ from (host/vmp3files.py; its MP3s need lame or ffmpeg).
   encoder's delay found); with MP3_VECTORS=<minimp3's vectors/> also its
   ISO conformance streams against their reference PCM;
 - the resampler byte for byte the model's (44.1 and 22.05 kHz to VERA's
-  rate 42, 48 kHz to 21, 8 kHz up to 64);
+  rate 42, 48 kHz to 21, 8 kHz up to 64; (1.2) up to 128, 48,828 Hz);
 - a station's reply: its audio records byte for byte the model's (IMA4 and
-  PCM8) from minimp3's samples; the header;
+  PCM8; (1.2) PCM16, and VERA 58-128 for all three) from minimp3's
+  samples; the header;
 - ICY: the metadata taken out (the audio as without it), the titles as
   Veranda's characters (UTF-8 and Latin-1);
 - playlists, an AAC station, a 404, bytes that are not MP3;
@@ -35,6 +36,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import vmp3model as M  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+FMTN = {1: 'IMA4', 2: 'PCM8', 3: 'PCM16'}
 fails = []
 
 
@@ -90,7 +92,7 @@ def main():
     made = subprocess.run([sys.executable, '-I', '-B', os.path.join(HERE, 'vmp3files.py'), d, '8'],
                           stdout=subprocess.PIPE).stdout.decode().split()
     ident = run(vm, 'info')[0].decode().strip()
-    if ident.startswith('VMP3 1.1 MP3 ICY') and ident.endswith(' LINK 921600'):
+    if ident.startswith('VMP3 1.2 MP3 ICY') and ident.endswith(' LINK 921600') and ' PCM16 RATE128 ' in ident:
         ok('info: ' + ident)
     else:
         bad('info: ' + ident)
@@ -99,7 +101,10 @@ def main():
     # the resampler, byte for byte
     sec = orig[:44100 * 2]
     open(os.path.join(d, 'sec.raw'), 'wb').write(struct.pack('<%dh' % len(sec), *sec))
-    for hz, vr, src in ((44100, 42, sec), (22050, 42, sec[::2]), (48000, 21, sec), (8000, 64, sec[:16000])):
+    # ((1.2) up to VERA 128, 48,828 Hz: above a 44.1 or 48 kHz stream's rate, so up)
+    for hz, vr, src in ((44100, 42, sec), (22050, 42, sec[::2]), (48000, 21, sec), (8000, 64, sec[:16000]),
+                        (44100, 58, sec[:44100]), (44100, 87, sec[:44100]), (44100, 116, sec[:44100]),
+                        (44100, 128, sec[:44100]), (48000, 128, sec[:48000]), (22050, 116, sec[:22050])):
         f = os.path.join(d, 'rs%d.raw' % hz)
         open(f, 'wb').write(struct.pack('<%dh' % len(src), *src))
         run(vm, 'resample', f, hz, vr, f + '.out')
@@ -161,17 +166,24 @@ def main():
         f = os.path.join(d, name)
         hz = int(run(vm, 'pcm', f, os.path.join(d, 'p.raw'))[0].split()[0])
         x = raw16(open(os.path.join(d, 'p.raw'), 'rb').read())[:hz * 3]
-        y = M.resample(x, hz, 42)
-        for fmt, vr in ((M.IMA4, 42), (M.PCM8, 42)):
+        ys = {}
+        cases = [(M.IMA4, 42), (M.PCM8, 42), (M.PCM16, 42)]
+        if name == 'tune128.mp3':       # ((1.2) the higher rates: one tune, 2 s, the model being slow)
+            cases += [(fmt, vr) for vr in (58, 64, 87, 116, 128) for fmt in (M.IMA4, M.PCM8, M.PCM16)]
+        for fmt, vr in cases:
+            if vr not in ys:
+                ys[vr] = M.resample(x[:hz * (3 if vr == 42 else 2)], hz, vr)
+            y = ys[vr]
             rep = run(vm, 'convert', f, '%d,%d' % (vr, fmt))[0]
             h, recs = M.parse(rep)
             aud = [b for t, b in recs if t == M.R_AUDIO]
             want = M.blocks(y, fmt)
             n = len(want) - 1           # (the model's last block from the cut samples: not compared)
-            hok = h['status'] == 0 and h['fmt'] == fmt and h['vrate'] == vr and h['src'] == hz and h['out'] == M.out_centihz(42)
-            if hok and aud[:n] == want[:n] and recs[-1] == (M.R_END, b'\0'):
-                ok('%s %s at VERA 42: %d audio records (the first %d byte for byte the model\'s), the header (%d Hz, %d ch, %d kbps), E 0'
-                   % (name, 'IMA4' if fmt == M.IMA4 else 'PCM8', len(aud), n, h['src'], h['ch'], h['kbps']))
+            hok = h['status'] == 0 and h['fmt'] == fmt and h['vrate'] == vr and h['src'] == hz and h['out'] == M.out_centihz(vr) \
+                and h['per'] == {M.IMA4: 504, M.PCM8: 256, M.PCM16: 128}[fmt]
+            if hok and n > 10 and aud[:n] == want[:n] and recs[-1] == (M.R_END, b'\0'):
+                ok('%s %s at VERA %d: %d audio records (the first %d byte for byte the model\'s), the header (%d Hz, %d ch, %d kbps), E 0'
+                   % (name, FMTN[fmt], vr, len(aud), n, h['src'], h['ch'], h['kbps']))
             else:
                 k = next((i for i in range(min(n, len(aud))) if aud[i] != want[i]), None)
                 bad('%s fmt %d: header %s, records %d, first differing block %s' % (name, fmt, h, len(aud), k))
@@ -213,11 +225,20 @@ def main():
             ok('%s: status %d (detail %d), then E' % (what, h['status'], h['detail']))
         else:
             bad('%s: %s %s' % (what, h, recs[:3]))
-    for bad_p in ('15,1', '65,1', '42,3', '42', 'x,1'):
+    for bad_p in ('15,1', '129,1', '255,3', '42,0', '42,4', '42', 'x,1'):
         out, err = run(vm, 'convert', mp3, bad_p)
         if out:
             bad('parameters %s taken' % bad_p)
-    ok('parameters out of range refused (VERA 16-64, formats 1 and 2)')
+    ok('parameters out of range refused (VERA 16-128, formats 1-3)')
+    # (1.2) PCM16 as the X16 plays it: the samples themselves, the low byte first
+    h, recs = M.parse(run(vm, 'convert', mp3, '128,3')[0])
+    y = M.resample(raw16(open(os.path.join(d, 'dec.raw'), 'rb').read())[:44100], 44100, 128)
+    p16 = M.play16(h, recs)
+    a0 = [b for t, b in recs if t == M.R_AUDIO][0]
+    if p16[:len(y) - 200] == y[:len(y) - 200] and a0[0] == y[0] & 255 and a0[1] == (y[0] >> 8) & 255:
+        ok('PCM16 at VERA 128: what the X16 plays is the resampler\'s samples exactly (%d compared; the low byte first)' % (len(y) - 200))
+    else:
+        bad('PCM16 at VERA 128: the samples differ')
 
     # playlists
     cases = [(b'[playlist]\nNumberOfEntries=1\nFile1=http://a.b/s.mp3\n', '', '1 http://a.b/s.mp3'),
@@ -268,6 +289,14 @@ def main():
                 ok('fetch: %s (%d Hz)' % (what, h['src']))
             else:
                 bad('fetch %s: %s' % (what, h))
+        # (1.2) PCM16 at 48,828 Hz from the station: -t counts its 128 samples a record
+        h, recs = M.parse(run(vm, 'fetch', u + '/tune128.mp3', '128,3', '-t', '2')[0])
+        na = len([1 for t, _ in recs if t == M.R_AUDIO])
+        if h['status'] == 0 and h['fmt'] == 3 and h['vrate'] == 128 and 2 * 48828 // 128 <= na <= 2 * 48828 // 128 + 4 \
+                and recs[-1] == (M.R_END, bytes([13])):
+            ok('fetch: PCM16 at VERA 128, %d audio records for 2 s (-t)' % na)
+        else:
+            bad('fetch PCM16 128: %s, %d records' % (h, na))
         rep, err = run(vm, 'fetch', u + '/drop/tune128.mp3', '42,1', '-t', '12', '-l', log)
         h, recs = M.parse(rep)
         rc = [x[0] for t, x in recs if t == M.R_RECONN]
@@ -298,15 +327,16 @@ def report(vm, d, orig, made):
     for name in made:
         f = os.path.join(d, name)
         src = int(run(vm, 'pcm', f, os.path.join(d, 'p.raw'))[0].split()[0])
-        for vr, fmt in ((21, 1), (42, 1), (21, 2), (42, 2)):
+        for vr, fmt in ((21, 1), (42, 1), (21, 2), (42, 2), (42, 3), (64, 1), (87, 1), (116, 1), (128, 1),
+                        (87, 2), (128, 2), (87, 3), (128, 3)):
             run(vm, 'resample', os.path.join(d, 'p.raw'), src, vr, os.path.join(d, 'pr.raw'))
             pr = raw16(open(os.path.join(d, 'pr.raw'), 'rb').read())
             h, recs = M.parse(run(vm, 'convert', f, '%d,%d' % (vr, fmt))[0])
             x = M.play16(h, recs)
             out = h['out'] / 100
             c, _ = snr(pr[int(out):int(out * 6)], x[int(out):])
-            print('      %-12s %s at %7.1f Hz (VERA %2d): %5.0f bytes/s, %5.1f dB against the samples resampled alone'
-                  % (name, 'IMA4' if fmt == 1 else 'PCM8', out, vr, out / (504 if fmt == 1 else 256) * 257, c))
+            print('      %-12s %-5s at %7.1f Hz (VERA %3d): %6.0f bytes/s, %5.1f dB against the samples resampled alone'
+                  % (name, FMTN[fmt], out, vr, out / {1: 504, 2: 256, 3: 128}[fmt] * 257, c))
 
 
 def finish():

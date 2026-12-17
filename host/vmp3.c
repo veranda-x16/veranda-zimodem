@@ -218,6 +218,11 @@ static int play(const char *in, const char *out)
                 for (k = 0; k < VM_IMA_N; ++k)
                     put16(f, (unsigned)x[k] & 0xFFFF);
                 ns += VM_IMA_N;
+            } else if (fmt == VM_F_PCM16) {
+                int k;
+                for (k = 0; k < VM_PCM16_N; ++k)
+                    put16(f, p[2 * k] | (unsigned)p[2 * k + 1] << 8);
+                ns += VM_PCM16_N;
             } else {
                 int k;
                 for (k = 0; k < VM_BLOCK; ++k)
@@ -347,7 +352,7 @@ int main(int argc, char **argv)
             return 2;
         }
         out_hz = vm_out_centihz(p.vrate) / 100.0;
-        blk_n = p.fmt == VM_F_IMA4 ? VM_IMA_N : VM_BLOCK;
+        blk_n = (int)vm_block_samples(p.fmt);
         for (i = 4; i + 1 < argc; i += 2) {
             if (!strcmp(argv[i], "-m"))
                 metaint = atol(argv[i + 1]);

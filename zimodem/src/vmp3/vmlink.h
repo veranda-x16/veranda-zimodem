@@ -36,6 +36,7 @@ extern "C" {
 
 /* the X16's frames:
      H  version, payload max (2), vrate, fmt, the address   the station
+          (vrate 16-128, fmt 1 IMA4, 2 PCM8, 3 PCM16: vmp3.h)
      G  max (2)    the reply's next bytes, at most max of payload (0: none, only "still here")
      B             goodbye
    the modem's answers:

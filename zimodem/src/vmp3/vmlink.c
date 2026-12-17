@@ -39,7 +39,7 @@ static void hello(vl_state *s, uint8_t *p, size_t n)
         v.vrate = p[3];
         v.fmt = p[4];
         p[n] = 0;                       /* (rx has the room) */
-        if (v.vrate >= 16 && v.vrate <= 64 && (v.fmt == VM_F_IMA4 || v.fmt == VM_F_PCM8)
+        if (vm_params_ok(v.vrate, v.fmt)     /* (1.2: VERA 16-128, IMA4, PCM8, PCM16) */
             && strlen((char *)p + VL_HEAD) == n - VL_HEAD)
             st = s->io.start(s->io.ctx, (char *)p + VL_HEAD, &v);
         if (st == VM_OK)

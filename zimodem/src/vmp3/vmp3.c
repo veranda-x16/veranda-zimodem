@@ -66,11 +66,11 @@ int vm_parse_params(const char *s, vm_params *p)
 {
     char *e;
     long v = strtol(s, &e, 10), f;
-    if (e == s || *e != ',' || v < 16 || v > 64)
+    if (e == s || *e != ',' || v < VM_VRATE_MIN || v > VM_VRATE_MAX)
         return VM_E_ARGS;
     s = e + 1;
     f = strtol(s, &e, 10);
-    if (e == s || *e != 0 || (f != VM_F_IMA4 && f != VM_F_PCM8))
+    if (e == s || *e != 0 || !vm_params_ok((unsigned)v, (int)f))
         return VM_E_ARGS;
     p->vrate = (unsigned)v;
     p->fmt = (int)f;
@@ -476,7 +476,7 @@ static int header(vm_dec *d, int st)
     h[14] = (uint8_t)d->chans;
     h[15] = (uint8_t)d->layer;
     le16(h + 16, (unsigned)d->kbps);
-    le16(h + 18, d->p.fmt == VM_F_IMA4 ? VM_IMA_N : VM_BLOCK);
+    le16(h + 18, vm_block_samples(d->p.fmt));
     le32(h + 20, (uint32_t)d->metaint);
     le16(h + 24, d->http);
     h[26] = (uint8_t)d->detail;
@@ -510,7 +510,7 @@ int vm_error_reply(const vm_params *p, int st, int detail, vm_out_fn out, void *
     h[4] = (uint8_t)p->fmt;
     h[5] = (uint8_t)p->vrate;
     le32(h + 6, (uint32_t)vm_out_centihz(p->vrate));
-    le16(h + 18, p->fmt == VM_F_IMA4 ? VM_IMA_N : VM_BLOCK);
+    le16(h + 18, vm_block_samples(p->fmt));
     h[26] = (uint8_t)detail;
     h[VM_HDR] = VM_R_END;
     h[VM_HDR + 1] = (uint8_t)st;
@@ -563,7 +563,12 @@ static int block(vm_dec *d)
         b[3] = (uint8_t)d->ima.index;
         b[4] = 0;
         vm_ima_encode(&d->ima, d->blk, VM_IMA_N, b + 5);
-    } else
+    } else if (d->p.fmt == VM_F_PCM16)
+        for (i = 0; i < VM_PCM16_N; ++i) {
+            b[1 + 2 * i] = (uint8_t)d->blk[i];
+            b[2 + 2 * i] = (uint8_t)((uint16_t)d->blk[i] >> 8);
+        }
+    else
         for (i = 0; i < VM_BLOCK; ++i)
             b[1 + i] = (uint8_t)(d->blk[i] >> 8);
     d->blkn = 0;
@@ -572,7 +577,7 @@ static int block(vm_dec *d)
 
 static int samples(vm_dec *d, const int16_t *x, size_t n)
 {
-    size_t want = d->p.fmt == VM_F_IMA4 ? VM_IMA_N : VM_BLOCK;
+    size_t want = vm_block_samples(d->p.fmt);
     int r;
     while (n) {
         size_t k = want - d->blkn;
@@ -750,7 +755,7 @@ int vm_end(vm_dec *d, int st)
         if ((r = decode(d, 1)) != 0)
             st = r;
         else if (d->blkn) {
-            size_t want = d->p.fmt == VM_F_IMA4 ? VM_IMA_N : VM_BLOCK;
+            size_t want = vm_block_samples(d->p.fmt);
             memset(d->blk + d->blkn, 0, (want - d->blkn) * 2);
             d->blkn = want;
             if (block(d))

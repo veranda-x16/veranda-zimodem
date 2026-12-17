@@ -15,8 +15,8 @@ MIT licence (see LICENSE.vpic)."""
 import os
 import re
 
-IMA4, PCM8 = 1, 2
-IMA_N, BLOCK = 504, 256
+IMA4, PCM8, PCM16 = 1, 2, 3
+IMA_N, BLOCK, PCM16_N = 504, 256, 128
 R_AUDIO, R_TITLE, R_NAME, R_RECONN, R_END = 0x41, 0x54, 0x4E, 0x52, 0x45
 
 STEP = [7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45,
@@ -163,6 +163,9 @@ def blocks(y, fmt, st=(0, 0)):
             pred, idx = st
             data, st = ima_encode(st, y[b:b + IMA_N])
             out.append(bytes([pred & 255, (pred >> 8) & 255, idx, 0]) + data)
+    elif fmt == PCM16:
+        for b in range(0, len(y) - PCM16_N + 1, PCM16_N):
+            out.append(b''.join(bytes((v & 255, (v >> 8) & 255)) for v in y[b:b + PCM16_N]))
     else:
         for b in range(0, len(y) - BLOCK + 1, BLOCK):
             out.append(bytes((v >> 8) & 255 for v in y[b:b + BLOCK]))
@@ -206,7 +209,7 @@ def parse(r):
 
 def play16(h, recs):
     """the X16's samples from the audio records, as it feeds VERA's FIFO:
-    IMA4 16-bit (the predictor), PCM8 its bytes x 256"""
+    IMA4 16-bit (the predictor), PCM8 its bytes x 256, PCM16 as it is"""
     s = []
     for t, b in recs:
         if t != R_AUDIO:
@@ -215,6 +218,8 @@ def play16(h, recs):
             pred = u16(b, 0)
             pred -= 65536 if pred & 0x8000 else 0
             s += ima_decode(pred, b[2], b[4:], IMA_N)
+        elif h['fmt'] == PCM16:
+            s += [u16(b, i) - (65536 if b[i + 1] & 128 else 0) for i in range(0, len(b), 2)]
         else:
             s += [(v - 256 if v & 128 else v) * 256 for v in b]
     return s
