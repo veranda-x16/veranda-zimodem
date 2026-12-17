@@ -43,6 +43,9 @@ decodes it (minimp3), mixes it to mono, filters and resamples it to VERA's
 PCM rate, and sends it as IMA ADPCM at the rate the X16 plays it, with the
 station's titles (ICY metadata). Veranda Radio plays it on VERA's PCM. AAC,
 Ogg and HLS stations are refused with the reason (no permissive decoder).
+VMP3 1.1 adds the fast link, `AT+VMP3=<rate>`: the same reply in frames with
+a CRC-32 the X16 asks for one at a time, at up to 921600 baud, which makes
+room for 16 kHz sound.
 
 It is optional: Veranda works the same with Zimodem itself.
 

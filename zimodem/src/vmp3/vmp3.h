@@ -22,7 +22,7 @@ extern "C" {
 #endif
 
 #define VM_VERSION   1
-#define VM_VERSION_S "1.0"
+#define VM_VERSION_S "1.1"
 #define VM_HDR       32         /* the reply's header */
 #define VM_BLOCK     256        /* an audio record's payload */
 #define VM_IMA_N     504        /* samples in an IMA4 block (4 header bytes, 252 of nibbles) */

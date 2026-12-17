@@ -14,6 +14,10 @@ ROOTS = [  # symbol (demangled, its start), the task's stack
     ('ZVfileMode::serialIncoming(', 12288),
     ('ZVfileMode::loop(', 12288),
     ('Vmp3Client::write(unsigned char const*', 12288),
+    ('ZVmp3Mode::serialIncoming(', 12288),
+    ('ZVmp3Mode::loop(', 12288),
+    # (called through vl_io from serialIncoming's chain: that one's 1 KB off)
+    ('vlStart(', 12288 - 1024),
     ('vmp3Task(', 26624),
 ]
 text = subprocess.run([sys.argv[1], '-d', '-C', sys.argv[2]], capture_output=True, text=True, errors='replace').stdout

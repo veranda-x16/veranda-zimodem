@@ -10,6 +10,7 @@
 #define ZIMODEM_ZVMP3
 #include "src/vmp3/vmp3.h"
 #include "src/vmp3/vmp3_modem.h"
+#include "src/vmp3/vmlink.h"
 
 // one stream at a time: its request, the work's state, the reply's ring
 class Vmp3Job;
@@ -35,5 +36,21 @@ class Vmp3Client : public WiFiClient
     void stop();
     uint8_t connected();
     operator bool() { return connected(); }
+};
+
+#define VMP3_SWITCH_MS 20         // after OK has left: the new rate
+
+// (VMP3 1.1) AT+VMP3=<rate>: the fast link's mode (src/vmp3/vmlink.h), as
+// AT+VFILE's: the X16 asks, the modem answers, at the new serial rate
+class ZVmp3Mode : public ZMode
+{
+  private:
+    int phase = 0;                // 0 OK to send, then the new rate; 1 the session
+    uint32_t newBaud = 0, oldBaud = 0;
+    void back();
+  public:
+    bool start(uint32_t baud);
+    void serialIncoming();
+    void loop();
 };
 #endif

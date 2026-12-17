@@ -291,6 +291,9 @@ static ZConfig configMode;
 #if INCLUDE_VFILE
 static ZVfileMode vfileMode;
 #endif
+#if INCLUDE_VMP3
+static ZVmp3Mode vmp3Mode;
+#endif
 static RealTimeClock zclock(0);
 #if INCLUDE_SD_SHELL
 #  if INCLUDE_HOSTCM

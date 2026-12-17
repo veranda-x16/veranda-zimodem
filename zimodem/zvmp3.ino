@@ -2,8 +2,8 @@
    Veranda: AT+VMP3, internet radio made ready for the Commander X16 by the
    modem (MP3.md describes the command; src/vmp3 the decoding).
 
-     AT+VMP3?                       VMP3 1.0 MP3 ICY PLS M3U IMA4 PCM8,
-                                    then OK
+     AT+VMP3?                       VMP3 1.1 MP3 ICY PLS M3U IMA4 PCM8
+                                    LINK 921600, then OK
      AT+VMP3"?:0"                   CONNECT <id>: a connection whose data
                                     is that line (CR LF), then NO CARRIER
      AT+VMP3"vrate,fmt:len"         CONNECT <id> (current): its first len
@@ -17,6 +17,16 @@
                                     or the station ends. ERROR: the
                                     numbers are wrong, no Wi-Fi, or another
                                     stream is being sent.
+     AT+VMP3=<rate>                 (1.1) OK at this rate; then the serial
+                                    line at <rate> (9600-921600) and frames
+                                    only (src/vmp3/vmlink.h): the X16's
+                                    hello with the station's URL within 3 s,
+                                    then the reply in answers to its
+                                    questions, until its goodbye or 5 s
+                                    without a frame; then the old rate and
+                                    commands again. ERROR: no Wi-Fi, a rate
+                                    it cannot take, a stream still being
+                                    sent or ending, not enough memory.
 
    The work runs in a FreeRTOS task of its own (the MP3 decoder wants some
    17 KB of stack), so the modem goes on answering; the reply goes through
@@ -296,6 +306,137 @@ uint8_t Vmp3Client::connected()
   return !(job->done && job->used() == 0);
 }
 
+/* the stream's job and its client (its URL, want bytes, then written to it);
+   NULL: another stream is sent or ending, or no memory */
+static Vmp3Client *vmp3Open(const vm_params *p, bool ident, size_t want)
+{
+  if(vmp3Busy)
+    return NULL;
+  Vmp3Job *j = new Vmp3Job();
+  if(j == NULL)
+    return NULL;
+  j->ring = (uint8_t *)malloc(VM_MODEM_RING);
+  if(j->ring == NULL)
+  {
+    delete j;
+    return NULL;
+  }
+  vmp3Busy = true;
+  j->p = *p;
+  j->ident = ident;
+  j->urlwant = want;
+  return new Vmp3Client(j);
+}
+
+/*------------------------------------------------------------ the fast link (1.1) */
+static vl_state *vlS = NULL;      // (on the heap: 2.2 KB)
+static Vmp3Client *vlCl = NULL;
+
+static void vlSer(void *ctx, const uint8_t *b, size_t n)
+{
+  HWSerial.write(b, n);
+}
+
+static int vlStart(void *ctx, const char *url, const vm_params *p)
+{
+  if(WiFi.status() != WL_CONNECTED)
+    return VM_E_NET;
+  vlCl = vmp3Open(p, false, strlen(url));
+  if(vlCl == NULL)
+    return VM_E_NOMEM;
+  vlCl->write((const uint8_t *)url, strlen(url));
+  return VM_OK;
+}
+
+static size_t vlReady(void *ctx)
+{
+  return vlCl == NULL ? 0 : (size_t)vlCl->available();
+}
+
+static size_t vlRead(void *ctx, uint8_t *b, size_t n)
+{
+  return vlCl == NULL ? 0 : (size_t)vlCl->read(b, n);
+}
+
+static int vlOver(void *ctx)
+{
+  return vlCl == NULL || !vlCl->connected();
+}
+
+bool ZVmp3Mode::start(uint32_t baud)
+{
+  if(vlS == NULL)
+    vlS = (vl_state *)malloc(sizeof(vl_state));
+  if(vlS == NULL)
+    return false;
+  newBaud = baud;
+  oldBaud = baudRate;
+  if(baudState == BS_SWITCHED_TEMP && tempBaud > 0)
+    oldBaud = tempBaud;
+  phase = 0;
+  currMode = &vmp3Mode;
+  return true;
+}
+
+void ZVmp3Mode::back()
+{
+  if(vlCl != NULL)
+  {
+    delete vlCl;        // (the task stops by itself; AT+VMP3 is ERROR until it has)
+    vlCl = NULL;
+  }
+  if(vlS != NULL)
+  {
+    debugPrintf("vmp3: the link over (%d): frames %u, bad %u, again %u, empty %u, bytes %u\r\n", vlS->session,
+                vlS->frames_in, vlS->frames_bad, vlS->frames_again, vlS->empties, vlS->bytes_out);
+    debugPrintf("vmp3: the loop task's stack: %u bytes never used; heap %u, the least %u\r\n",
+                (unsigned)uxTaskGetStackHighWaterMark(NULL), (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMinFreeHeap());
+    free(vlS);
+    vlS = NULL;
+  }
+  HWSerial.flush();
+  delay(VMP3_SWITCH_MS);
+  HWSerial.updateBaudRate(oldBaud);
+  while(HWSerial.available())
+    HWSerial.read();
+  currMode = &commandMode;
+}
+
+void ZVmp3Mode::serialIncoming()
+{
+  uint8_t b[128];
+  if(phase == 0 || vlS == NULL)
+    return;
+  while(HWSerial.available() > 0)
+  {
+    int n = HWSerial.read(b, sizeof b);
+    if(n <= 0)
+      break;
+    vl_serial(vlS, b, (size_t)n, millis());
+  }
+}
+
+void ZVmp3Mode::loop()
+{
+  if(phase == 0)
+  {
+    /* the OK at the old rate, all of it, then the new rate */
+    flushSerial();
+    HWSerial.flush();
+    delay(VMP3_SWITCH_MS);
+    HWSerial.updateBaudRate(newBaud);
+    while(HWSerial.available())
+      HWSerial.read();
+    static const vl_io io = { NULL, vlSer, vlStart, vlReady, vlRead, vlOver };
+    vl_init(vlS, &io, millis());
+    phase = 1;
+    debugPrintf("vmp3: %u baud, waiting for the X16\r\n", newBaud);
+    return;
+  }
+  if(vl_poll(vlS, millis()))
+    back();
+}
+
 /*------------------------------------------------------------ the command */
 ZResult ZCommand::doVmp3Command(uint8_t *vbuf, int vlen)
 {
@@ -305,6 +446,19 @@ ZResult ZCommand::doVmp3Command(uint8_t *vbuf, int vlen)
     serial.prints(VM_MODEM_IDENT);
     serial.prints(EOLN);
     return ZOK;
+  }
+  if(vlen > 1 && vlen < 16 && vbuf[0] == '=')
+  {
+    memcpy(a, vbuf + 1, vlen - 1);
+    a[vlen - 1] = 0;
+    long baud = atol(a);
+    if(baud < 9600 || baud > VM_MODEM_MAXBAUD || WiFi.status() != WL_CONNECTED || vmp3Busy)
+      return ZERROR;
+    if(ESP.getMaxAllocHeap() < sizeof(vl_state) + VM_MODEM_RING + 8192)
+      return ZERROR;
+    if(!vmp3Mode.start((uint32_t)baud))
+      return ZERROR;
+    return ZOK;   // (printed now, at the old rate; the mode's loop then switches)
   }
   if(vlen < 5 || vbuf[0] != '"' || vbuf[vlen - 1] != '"' || vlen - 2 >= (int)sizeof a)
     return ZERROR;
@@ -322,22 +476,9 @@ ZResult ZCommand::doVmp3Command(uint8_t *vbuf, int vlen)
     return ZERROR;
   if(!ident && WiFi.status() != WL_CONNECTED)
     return ZERROR;
-  if(vmp3Busy)
+  Vmp3Client *cl = vmp3Open(&p, ident, ident ? 0 : (size_t)want);
+  if(cl == NULL)
     return ZERROR;
-  Vmp3Job *j = new Vmp3Job();
-  if(j == NULL)
-    return ZERROR;
-  j->ring = (uint8_t *)malloc(VM_MODEM_RING);
-  if(j->ring == NULL)
-  {
-    delete j;
-    return ZERROR;
-  }
-  vmp3Busy = true;
-  j->p = p;
-  j->ident = ident;
-  j->urlwant = ident ? 0 : (size_t)want;
-  Vmp3Client *cl = new Vmp3Client(j);
   int flagsBitmap = 0;
   {
     ConnSettings flags("");

@@ -31,7 +31,7 @@ VFHDR   := ../zimodem/src/vfile/vfile.h ../zimodem/src/vfile/vf_page.h
 VMSRC   := vmp3.c ../zimodem/src/vmp3/vmp3.c ../zimodem/src/vmp3/vm_mp3.c ../zimodem/src/vmp3/vm_proto.c
 VMHDR   := ../zimodem/src/vmp3/vmp3.h ../zimodem/src/vmp3/vmp3_modem.h ../zimodem/src/vmp3/minimp3/minimp3.h
 
-all: $(OUT)/vpic $(OUT)/vchip $(OUT)/vfile $(OUT)/vmp3
+all: $(OUT)/vpic $(OUT)/vchip $(OUT)/vfile $(OUT)/vmp3 $(OUT)/vmlink.so
 
 $(OUT)/vfile: $(VFSRC) $(VFHDR)
 	$(CC) $(CFLAGS) -D_DEFAULT_SOURCE -o $@ $(VFSRC)
@@ -45,7 +45,15 @@ test-vfile: $(OUT)/vfile
 $(OUT)/vmp3: $(VMSRC) $(VMHDR)
 	$(CC) $(CFLAGS) -o $@ $(VMSRC) -lm
 
-test-vmp3: $(OUT)/vmp3
+# (VMP3 1.1) its fast link, the firmware's code as a library (ctypes)
+VLSRC   := vmlink.c ../zimodem/src/vmp3/vmlink.c ../zimodem/src/vfile/vfile.c
+$(OUT)/vmlink.so: $(VLSRC) ../zimodem/src/vmp3/vmlink.h $(VMHDR) $(VFHDR)
+	$(CC) $(CFLAGS) -D_DEFAULT_SOURCE -shared -fPIC -o $@ $(VLSRC)
+
+test-vmlink: $(OUT)/vmlink.so
+	python3 -I -B test_vmlink.py $(abspath $(OUT))/vmlink.so
+
+test-vmp3: $(OUT)/vmp3 test-vmlink
 	python3 -I -B test_vmp3.py $(OUT)/vmp3
 
 # (VCHIP) the chip music conversion on a PC: Veranda's gate radio's stand-in and the tests
@@ -65,7 +73,7 @@ $(OUT)/vpic10:
 test: $(OUT)/vpic $(OUT)/vpic10 $(OUT)/vchip $(OUT)/vmp3
 	VPIC10=$(OUT)/vpic10 python3 -I -B test_vpic.py $(OUT)/vpic
 	python3 -I -B test_vchip.py $(OUT)/vchip
-	python3 -I -B test_vmp3.py $(OUT)/vmp3
+	$(MAKE) test-vmp3
 
 $(OUT)/vtls_test: $(VTSRC) ../zimodem/src/vtls/vtls.h
 	$(CC) $(VTFLAGS) -o $@ $(VTSRC) -L$(MBEDTLS_LIB) -Wl,-rpath,$(MBEDTLS_LIB) -lmbedtls -lmbedx509 -lmbedcrypto
@@ -78,6 +86,6 @@ test-vchip: $(OUT)/vchip
 	python3 -I -B test_vchip.py $(OUT)/vchip
 
 clean:
-	rm -rf $(OUT)/vpic $(OUT)/vchip $(OUT)/vfile $(OUT)/vmp3 $(OUT)/vpic10 $(OUT)/v10src $(OUT)/vtls_test
+	rm -rf $(OUT)/vpic $(OUT)/vchip $(OUT)/vfile $(OUT)/vmp3 $(OUT)/vmlink.so $(OUT)/vpic10 $(OUT)/v10src $(OUT)/vtls_test
 
-.PHONY: all test test-vchip test-vtls test-vfile test-vmp3 clean
+.PHONY: all test test-vchip test-vtls test-vfile test-vmp3 test-vmlink clean

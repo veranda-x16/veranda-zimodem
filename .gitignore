@@ -8,3 +8,6 @@ host/vchip
 host/vpic10
 host/v10src/
 host/vtls_test
+host/vfile
+host/vmp3
+host/*.so

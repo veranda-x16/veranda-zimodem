@@ -90,7 +90,7 @@ def main():
     made = subprocess.run([sys.executable, '-I', '-B', os.path.join(HERE, 'vmp3files.py'), d, '8'],
                           stdout=subprocess.PIPE).stdout.decode().split()
     ident = run(vm, 'info')[0].decode().strip()
-    if ident.startswith('VMP3 1.0 MP3 ICY'):
+    if ident.startswith('VMP3 1.1 MP3 ICY') and ident.endswith(' LINK 921600'):
         ok('info: ' + ident)
     else:
         bad('info: ' + ident)
