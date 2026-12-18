@@ -1,12 +1,12 @@
 #!/bin/bash
-# Veranda Zimodem: Zimodem with AT+VPIC, AT+VCHIP, (1.1) AT+VTLS and (VMP3) AT+VMP3, built for the TexElec "Serial &
+# Veranda Zimodem: Zimodem with AT+VPIC, AT+VCHIP, (1.1) AT+VTLS, (1.2) AT+VFILE and (VMP3) AT+VMP3, built for the TexElec "Serial &
 # ESP32 Network Card" of the Commander X16 (an ESP32-WROOM-32U module), with
 # Zimodem's own INCLUDE_CMDRX16 configuration (its UART on GPIO 32/33,
 # RTS/CTS on 21/19, DCD 22, DSR 23, DTR 25, RI 18, the command/stream pin
 # 26; 115,200 baud, RTS/CTS at first).
 #
-#   ./build.sh   -> dist/veranda-zimodem-<zimodem>-vpic<vpic>-vchip<vchip>-vtls<vtls>-vmp3<vmp3>.bin          the app (at 0x10000)
-#                   dist/veranda-zimodem-<zimodem>-vpic<vpic>-vchip<vchip>-vtls<vtls>-vmp3<vmp3>-merged.bin   everything (at 0x0)
+#   ./build.sh   -> dist/veranda-zimodem-<zimodem>-vpic<vpic>-vchip<vchip>-vtls<vtls>-vfile<vfile>-vmp3<vmp3>.bin          the app (at 0x10000)
+#                   dist/veranda-zimodem-<zimodem>-vpic<vpic>-vchip<vchip>-vtls<vtls>-vfile<vfile>-vmp3<vmp3>-merged.bin   everything (at 0x0)
 #                   dist/bootloader.bin (0x1000), partitions.bin (0x8000), boot_app0.bin (0xe000)
 #                   dist/*.sha256
 #

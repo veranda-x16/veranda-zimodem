@@ -1,8 +1,8 @@
 # Veranda Zimodem
 
 [Zimodem](https://github.com/bozimmerman/Zimodem) for the Commander X16's
-Wi-Fi card (TexElec's "Serial & ESP32 Network Card"), with two commands added
-for [Veranda](https://github.com/veranda-x16): `AT+VPIC`, which has the card's
+Wi-Fi card (TexElec's "Serial & ESP32 Network Card"), with commands added
+for [Veranda](https://github.com/veranda-x16). The first, `AT+VPIC`, has the card's
 ESP32 fetch a picture, decode it, make it the size the X16 shows, give it at
 most 15 colours and send the X16 its tiles, ready for VERA. Veranda Web uses
 it when it is there, and decodes pictures on the X16 itself when it is not.
@@ -45,7 +45,13 @@ station's titles (ICY metadata). Veranda Radio plays it on VERA's PCM. AAC,
 Ogg and HLS stations are refused with the reason (no permissive decoder).
 VMP3 1.1 adds the fast link, `AT+VMP3=<rate>`: the same reply in frames with
 a CRC-32 the X16 asks for one at a time, at up to 921600 baud, which makes
-room for 16 kHz sound.
+room for 16 kHz sound. VMP3 1.2, in Veranda Zimodem 1.2, adds 16-bit PCM
+(format 3, the low byte first, as VERA takes it) and VERA's rates up to
+vrate 128 (48,828 Hz) for every format, on the fast link and on a
+connection alike; `AT+VMP3?` says `PCM16 RATE128` for them. What a rate and
+format need of the serial line is in `MP3.md` (PCM16 above vrate 87 is more
+than 921600 baud carries; the X16 chooses). Everything of 1.0 and 1.1 is
+answered as before. Veranda Radio uses it for its MP3 stations.
 
 It is optional: Veranda works the same with Zimodem itself.
 
@@ -76,12 +82,10 @@ added:
 | `zimodem/src/vchip/` | (VCHIP) the music's conversion, portable C99 (VGM, VGZ through `src/vpic/miniz`'s inflate, ZSM, ZIP) |
 | `zimodem/zvtls.ino`, `zimodem/zvtls.h` | (1.1) `AT+VTLS`; `VTlsClient`, the TLS client every TLS connection now uses (a `WiFiClient` socket with `src/vtls` on it) in place of `WiFiClientSecure` with `setInsecure()`; STARTTLS on a node; the ESP32's clock by SNTP; the setting's file `/zveranda.txt` |
 | `zimodem/src/vtls/` | (1.1) the TLS, portable C99 on mbedtls: `vtls.c` (the session, the verify callback that anchors a chain at any certificate a root signed, the dates, the name, the command's parsing), `vt_roots.c` (Mozilla's 113 roots, generated) |
-| `zimodem/zimodem.ino` | `INCLUDE_VPIC`, `INCLUDE_VCHIP`, (1.1) `INCLUDE_VTLS` (on), (1.2) `INCLUDE_VFILE` (on), `zvpic.h`, `zvchip.h`, `zvtls.h`, `zvfile.h` included; (1.1) SNTP started after the settings are loaded |
-| `zimodem/zcommand.ino`, `zcommand.h` | `AT+` hands `VCHIP...` to `zvchip.ino`, `VPIC...` to `zvpic.ino`, (1.1) `VTLS...` to `zvtls.ino` and (1.2) `VFILE...` to `zvfile.ino` before its own commands (7 lines each); (1.1) `AT&W` also saves, `ATZ` reloads and `AT&F` removes `AT+VTLS`'s setting; a failed `ATC`/`ATD` prints the TLS reason |
+| `zimodem/zimodem.ino` | `INCLUDE_VPIC`, `INCLUDE_VCHIP`, `INCLUDE_VMP3`, (1.1) `INCLUDE_VTLS` (on), (1.2) `INCLUDE_VFILE` (on), `zvpic.h`, `zvchip.h`, `zvmp3.h`, `zvtls.h`, `zvfile.h` included; (1.1) SNTP started after the settings are loaded; (1.2) the loop task's stack 12 KB (the ESP32 core's 8 KB was too little for `AT+VFILE`), the serial receive buffer sized before `begin()` |
+| `zimodem/zcommand.ino`, `zcommand.h` | `AT+` hands `VCHIP...` to `zvchip.ino`, `VPIC...` to `zvpic.ino`, `VMP3...` to `zvmp3.ino`, (1.1) `VTLS...` to `zvtls.ino` and (1.2) `VFILE...` to `zvfile.ino` before its own commands (7 lines each); (1.1) `AT&W` also saves, `ATZ` reloads and `AT&F` removes `AT+VTLS`'s setting; a failed `ATC`/`ATD` prints the TLS reason |
 | `zimodem/zvmp3.ino`, `zimodem/zvmp3.h` | (VMP3) `AT+VMP3`: the command, the connection inside the modem, the station's fetch (plain or TLS), the decoding in a FreeRTOS task, a 16 KB ring the X16's reading empties |
 | `zimodem/src/vmp3/` | (VMP3) portable C99: HTTP/ICY, playlists, reconnects, minimp3 (CC0), the resampler and low-pass to VERA's rate, IMA ADPCM; `host/vmp3.c`, `vmp3model.py`, `test_vmp3.py`, `vmp3serve.py`, `vmp3files.py` its tests on a PC |
-| `zimodem/zimodem.ino` | `INCLUDE_VPIC`, `INCLUDE_VCHIP`, (1.1) `INCLUDE_VTLS` (on), `zvpic.h`, `zvchip.h`, `zvtls.h` included; (1.1) SNTP started after the settings are loaded |
-| `zimodem/zcommand.ino`, `zcommand.h` | `AT+` hands `VCHIP...` to `zvchip.ino`, `VPIC...` to `zvpic.ino` and (1.1) `VTLS...` to `zvtls.ino` before its own commands (7 lines each); (1.1) `AT&W` also saves, `ATZ` reloads and `AT&F` removes `AT+VTLS`'s setting; a failed `ATC`/`ATD` prints the TLS reason |
 | `zimodem/wificlientnode.ino`, `.h` | a constructor for a connection whose other end is inside the modem (14 lines); (1.1) `createWiFiClient(true)` makes a `VTlsClient`, `startTls()` declared |
 | `zimodem/proto_ftp.ino` | (1.1) the FTPS data connection checks the control connection's name, not the address PASV gave |
 | `zimodem/zvfile.ino`, `zimodem/zvfile.h` | (1.2) `AT+VFILE`: the mode, the serial rate changed and put back, the `WiFiServer` while the mode lasts |
@@ -109,6 +113,9 @@ have 2 KB more stack each while they run. Veranda Zimodem 1.2's app is
 1,215,040 bytes (21,872 more than 1.1's, 7 KB of them the page; its static
 RAM 57,216 bytes); `AT+VFILE`'s mode allocates its state (some 14 KB) from the
 heap only while it lasts, and asks for 24 KB more free before it starts.
+With VMP3 1.2 the app is 1,248,048 bytes; a station's decoding allocates
+from the heap only while it plays (the decoder and resampler 23 to 35 KB
+by the rate, the task's stack 26 KB, the ring 16 KB; `MP3.md`).
 
 ## Building
 
@@ -116,6 +123,8 @@ heap only while it lasts, and asks for 24 KB more free before it starts.
     make -C host && make -C host test   # the conversion on a PC, its tests
     make -C host test-vtls      # (1.1) the TLS on a PC (needs mbedtls 3; VTLS_NET=1 for real servers)
     make -C host test-vfile     # (1.2) the file sharing's core on a PC
+    make -C host test-vmp3      # (VMP3) the radio's pipeline on a PC
+    make -C host test-vmlink    # (VMP3) the fast link's frames on a PC
 
 ## Licences
 
@@ -135,6 +144,11 @@ heap only while it lasts, and asks for 24 KB more free before it starts.
   `host/test_vfile.py` and `host/vfpage.py`: MIT (`LICENSE.vpic`),
   Copyright (c) 2026 Marcin Spoczynski. `zvfile.ino` and `zvfile.h`:
   Apache 2.0, as `zvpic.ino`.
+- (VMP3) `zimodem/src/vmp3/` but `minimp3/`, `tools/gen_vmp3_proto.py`,
+  `host/vmp3*` and `host/vmlink.c`, `host/test_vmlink.py`: MIT
+  (`LICENSE.vpic`), Copyright (c) 2026 Marcin Spoczynski. `zvmp3.ino` and
+  `zvmp3.h`: Apache 2.0, as `zvpic.ino`. minimp3 (`zimodem/src/vmp3/minimp3/`,
+  unchanged): CC0 1.0.
 - (1.1) The root certificates (`tools/cacert.pem` and the subjects and keys
   in `zimodem/src/vtls/vt_roots.c`): Mozilla's root store, under the
   Mozilla Public License 2.0, as extracted by curl's `mk-ca-bundle.pl`.

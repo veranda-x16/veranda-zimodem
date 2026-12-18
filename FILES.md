@@ -5,7 +5,7 @@ same network: the card's ESP32 runs a small web server, and every request
 that touches the card is passed to the X16 over the serial line, where
 Veranda File Share (`/VERANDA/APPS/Tools`) does the card's work. A PC
 uses a web browser (the page needs nothing installed) or Veranda's
-`x16share.py` (backups, a test package pushed in one command).
+`x16share.py` (backups, a package pushed in one command).
 
 The mode lasts only while the X16's program runs: the program starts it
 and ends it, and when the X16 stops answering for 10 s the card ends it

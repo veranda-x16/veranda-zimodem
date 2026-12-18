@@ -11,8 +11,9 @@ VMP3 1.1 adds the fast link (`AT+VMP3=<rate>`, below): the same reply at a
 serial rate that carries 16 kHz sound. Everything of 1.0 is unchanged.
 
 VMP3 1.2 adds 16-bit PCM (format 3) and VERA's rates up to 128 (48,828
-Hz) for every format, on the fast link and on a connection alike: test
-builds to find the best sound the X16 can take. Everything else of 1.1 is
+Hz) for every format, on the fast link and on a connection alike, so the
+X16 can choose the best sound its serial line carries. It is in Veranda
+Zimodem 1.2, and Veranda Radio uses it. Everything else of 1.1 is
 unchanged; the header's version byte is still 1.
 
 `AT+VPIC`, `AT+VCHIP` and `AT+VTLS` are unchanged. Stock Zimodem (and a
